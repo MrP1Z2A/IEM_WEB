@@ -1,5 +1,6 @@
 import React, { useReducer, useEffect, useMemo, useRef } from 'react';
 import { supabase } from '../src/supabaseClient';
+import ClassGroupSuggestions from '../../shared/messaging/ClassGroupSuggestions';
 import ParentMessagingDesk from './ParentMessagingDesk';
 import { buildAdminMessagingId, getAdminMessagingName } from '../../shared/messaging/adminMessaging';
 import { buildParentMessagingUsers } from '../../shared/messaging/parentMessaging';
@@ -673,6 +674,16 @@ export const MessagesOversight: React.FC<OversightProps> = ({ schoolId, schoolNa
           </div>
         ))}
       </div>
+
+      {/* One-click class group chats: teachers + students + parents */}
+      {schoolId && (
+        <ClassGroupSuggestions
+          variant="admin"
+          schoolId={schoolId}
+          creator={{ id: buildAdminMessagingId(schoolId), name: getAdminMessagingName(schoolName), role: 'admin', joinGroup: false }}
+          onChanged={() => void loadAll()}
+        />
+      )}
 
       {/* Main Panel */}
       {activeView === 'messages' ? (

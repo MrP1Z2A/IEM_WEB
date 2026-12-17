@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { supabase } from '../src/supabaseClient';
 import { Contact, Message, User, MessageGroup, GroupMember, UserRole } from '../types';
 import { buildParentMessagingUsers, isParentMessagingId } from '../../shared/messaging/parentMessaging';
+import ClassGroupSuggestions from '../../shared/messaging/ClassGroupSuggestions';
 
 interface MessagingProps {
   currentUser: User;
@@ -530,6 +531,17 @@ const Messaging: React.FC<MessagingProps> = ({ currentUser, schoolId }) => {
             </div>
           ) : (
             <>
+              {/* ── One-click class group chats (teachers only) ── */}
+              {currentUser.role === UserRole.TEACHER && !searchQuery && (
+                <ClassGroupSuggestions
+                  variant="lms"
+                  schoolId={schoolId}
+                  teacherId={currentUser.teacherId || currentUser.id}
+                  creator={{ id: currentUser.id, name: currentUser.name, role: 'teacher', avatar: currentUser.avatar, joinGroup: true }}
+                  onChanged={() => { setIsGroupsCollapsed(false); void fetchGroups(); }}
+                />
+              )}
+
               {/* ── GROUP CHATS Section ── */}
               {filteredGroups.length > 0 && (
                 <div>
