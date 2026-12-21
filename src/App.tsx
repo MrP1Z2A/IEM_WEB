@@ -10,9 +10,8 @@ import {
   findParentMessagingUserByEmail 
 } from './shared/messaging/parentMessaging';
 import { portalLogin, findStudentsByParentEmail } from './shared/auth/portalLogin';
-import { PARENT_EMAIL_CODE_ENABLED, sendParentCode, verifyParentCode } from './shared/auth/parentCode';
 import logoIem from './sms/src/LOGO_IEM.png';
-import { Mail, Lock, LogIn, ShieldAlert, Eye, EyeOff, KeyRound } from 'lucide-react';
+import { Mail, Lock, LogIn, ShieldAlert, Eye, EyeOff } from 'lucide-react';
 
 const APP_MODE_KEY = 'iem_app_mode';
 
@@ -61,29 +60,6 @@ export default function Portal() {
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Parent email-code sign-in (only when VITE_PARENT_EMAIL_CODE=true).
-  const [parentCodeSentTo, setParentCodeSentTo] = useState<string | null>(null);
-  const [parentCode, setParentCode] = useState('');
-
-  const resetParentCode = () => {
-    setParentCodeSentTo(null);
-    setParentCode('');
-    setError(null);
-  };
-
-  const handleResendParentCode = async () => {
-    if (!parentCodeSentTo || loading) return;
-    setLoading(true);
-    setError(null);
-    try {
-      await sendParentCode(parentCodeSentTo);
-      setParentCode('');
-    } catch (err: any) {
-      setError(err.message || 'Could not send a new code.');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const updateSchoolId = (newId: string | undefined, newName?: string) => {
     setSchoolIdState(newId);
@@ -184,23 +160,11 @@ export default function Portal() {
     setError(null);
 
     try {
-      const isParentLogin = Boolean(parentCodeSentTo) || !password.trim();
+      const isParentLogin = !password.trim();
 
       if (isParentLogin) {
-        const normalizedEmail = normalizeParentMessagingEmail(parentCodeSentTo || identifier);
-
-        if (PARENT_EMAIL_CODE_ENABLED) {
-          if (!parentCodeSentTo) {
-            // Step 1: email a sign-in code, then wait for the parent to type it.
-            await sendParentCode(normalizedEmail);
-            setParentCodeSentTo(normalizedEmail);
-            setParentCode('');
-            return;
-          }
-          // Step 2: the code proves the parent owns this inbox.
-          await verifyParentCode(normalizedEmail, parentCode);
-        }
-
+        // Parent Sign In (no password yet; email codes come in phase 2)
+        const normalizedEmail = normalizeParentMessagingEmail(identifier);
         const students = await findStudentsByParentEmail(normalizedEmail);
 
         if (students.length > 0) {
@@ -285,10 +249,6 @@ export default function Portal() {
         return;
       }
 
-      if (PARENT_EMAIL_CODE_ENABLED) {
-        throw new Error('Invalid email/name or password. Parents: leave the password empty to get an email code.');
-      }
-
       // Fallback for parents who typed a password anyway
       const normalizedEmail = normalizeParentMessagingEmail(identifier);
       const parentStudents = await findStudentsByParentEmail(normalizedEmail);
@@ -344,7 +304,6 @@ export default function Portal() {
                 <input 
                   type="text" 
                   value={identifier}
-                  readOnly={Boolean(parentCodeSentTo)}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="Student, Teacher, or Parent email"
                   required
@@ -353,61 +312,27 @@ export default function Portal() {
               </div>
             </div>
 
-            {parentCodeSentTo ? (
-              <div className="space-y-2">
-                <label htmlFor="parentCodeInput" className="block text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Sign-in code</label>
-                <div className="relative">
-                  <KeyRound className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-500" />
-                  <input
-                    id="parentCodeInput"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    required
-                    autoFocus
-                    maxLength={10}
-                    value={parentCode}
-                    onChange={(e) => setParentCode(e.target.value.replace(/[^0-9]/g, ''))}
-                    placeholder="123456"
-                    className="w-full pl-12 pr-4 py-3.5 bg-white/5 border border-white/10 rounded-2xl text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:bg-white/10 transition-all placeholder:text-slate-500 text-lg tracking-[0.4em] font-black"
-                  />
-                </div>
-                <p className="text-[11px] text-slate-400 font-bold ml-1">
-                  We emailed a code to {parentCodeSentTo}. It can take a minute; check spam too.
-                </p>
-                <div className="flex justify-between text-[11px] font-bold ml-1">
-                  <button type="button" onClick={resetParentCode} className="text-slate-400 hover:text-white">Use a different email</button>
-                  <button type="button" onClick={handleResendParentCode} disabled={loading} className="text-emerald-400 hover:underline disabled:opacity-50">Send a new code</button>
-                </div>
+            {/* Password Input */}
+            <div className="space-y-2">
+              <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Password</label>
+              <div className="relative">
+                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-500" />
+                <input 
+                  type={passwordVisible ? 'text' : 'password'} 
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full pl-12 pr-12 py-3.5 bg-white/5 border border-white/10 rounded-2xl text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:bg-white/10 transition-all placeholder:text-slate-500 text-sm font-bold"
+                />
+                <button 
+                  type="button" 
+                  onClick={() => setPasswordVisible(!passwordVisible)}
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white transition-colors"
+                >
+                  {passwordVisible ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                </button>
               </div>
-            ) : (
-              <>
-              {/* Password Input */}
-              <div className="space-y-2">
-                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Password</label>
-                <div className="relative">
-                  <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-500" />
-                  <input 
-                    type={passwordVisible ? 'text' : 'password'} 
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full pl-12 pr-12 py-3.5 bg-white/5 border border-white/10 rounded-2xl text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:bg-white/10 transition-all placeholder:text-slate-500 text-sm font-bold"
-                  />
-                  <button 
-                    type="button" 
-                    onClick={() => setPasswordVisible(!passwordVisible)}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white transition-colors"
-                  >
-                    {passwordVisible ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                  </button>
-                </div>
-              </div>
-                {PARENT_EMAIL_CODE_ENABLED && (
-                  <p className="text-[11px] text-slate-500 font-bold ml-1">Parents: leave the password empty and we will email you a sign-in code.</p>
-                )}
-              </>
-            )}
+            </div>
 
             {/* Error Message */}
             {error && (
@@ -428,7 +353,7 @@ export default function Portal() {
               ) : (
                 <>
                   <LogIn className="w-5 h-5" />
-                  {parentCodeSentTo ? 'Verify Code' : 'Login'}
+                  Login
                 </>
               )}
             </button>

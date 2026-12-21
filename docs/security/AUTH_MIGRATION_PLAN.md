@@ -6,8 +6,8 @@
 |------|-------|
 | Read-only check (`check_rls_readonly.sql`) | Done. Confirmed anon could read **and change** `temp_password`, and every core table was open. |
 | Emergency lockdown (`emergency_lockdown.sql`) | Done and live. School/delete password hashes hidden; `set_admin_delete_password` blocked. |
-| **Phase 1: passwords leave the browser** (`phase1_portal_login.sql` + app code) | Done and live. See "Phase 1 as built" below. |
-| **Phase 2: parent email codes** (`phase2_parent_code.sql` + app code) | Built; switched off until set up. Setup steps: [`PHASE2_PARENT_CODES.md`](./PHASE2_PARENT_CODES.md). Switch: Netlify variable `VITE_PARENT_EMAIL_CODE=true`. |
+| **Phase 1: passwords leave the browser** (`phase1_portal_login.sql` + app code) | Ready for testing. See "Phase 1 as built" below. |
+| Phase 2: parent email codes | Not started. Needs custom SMTP first (Phase 0, item 3). |
 | Phase 3: real Supabase sessions + RLS by `auth.uid()` | Not started. |
 | Phase 4: remove the old path | Not started. |
 
