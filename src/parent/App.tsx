@@ -17,6 +17,7 @@ import MessagingCenter from './components/MessagingCenter';
 import PaymentCheckout from './components/PaymentCheckout';
 import { fetchParentPortalData, PaymentRecord, SchoolPaymentQr } from './services/smsService';
 import { buildParentMessagingId, getFallbackParentName } from '../shared/messaging/parentMessaging';
+import { PARENT_EMAIL_CODE_ENABLED, hasParentSession, signOutParent } from '../shared/auth/parentCode';
 
 type ParentView = 'dashboard' | 'student' | 'institution' | 'messages' | 'news' | 'finance' | 'notice-detail' | 'checkout';
 
@@ -233,6 +234,35 @@ const ParentApp: React.FC<ParentAppProps> = ({ onSwitch }) => {
   const [selectedNotice, setSelectedNotice] = useState<any>(null);
   const [selectedPayment, setSelectedPayment] = useState<PaymentRecord | null>(null);
   const [schoolPaymentQr, setSchoolPaymentQr] = useState<SchoolPaymentQr | null>(null);
+  // With email codes on, a saved "logged in" note is not enough: the browser
+  // must also hold a verified Supabase session for the same parent email.
+  const [sessionChecked, setSessionChecked] = useState(!PARENT_EMAIL_CODE_ENABLED);
+
+  useEffect(() => {
+    if (!PARENT_EMAIL_CODE_ENABLED) return;
+    if (!isLoggedIn) {
+      setSessionChecked(true);
+      return;
+    }
+
+    let active = true;
+    hasParentSession(parentData?.email)
+      .catch(() => false)
+      .then((ok) => {
+        if (!active) return;
+        if (!ok) {
+          localStorage.removeItem(PARENT_SESSION_KEY);
+          localStorage.removeItem('iem_parent_data');
+          setIsLoggedIn(false);
+          setParentData(null);
+        }
+        setSessionChecked(true);
+      });
+
+    return () => { active = false; };
+    // Only on first load; a fresh sign-in already verified the code.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (parentData?.studentIds?.length && !activeStudentId) {
@@ -267,6 +297,7 @@ const ParentApp: React.FC<ParentAppProps> = ({ onSwitch }) => {
   };
 
   const handleLogout = () => {
+    void signOutParent(parentData?.email).catch(() => {});
     setIsLoggedIn(false);
     setParentData(null);
     setActiveStudentId(null);
@@ -275,6 +306,14 @@ const ParentApp: React.FC<ParentAppProps> = ({ onSwitch }) => {
     localStorage.removeItem('iem_parent_data');
     if (onSwitch) onSwitch();
   };
+
+  if (!sessionChecked) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="w-8 h-8 border-[3px] border-emerald-200 border-t-emerald-600 rounded-full animate-spin" />
+      </div>
+    );
+  }
 
   if (!isLoggedIn) return <LoginPage onLogin={handleLogin} onBackToHubs={onSwitch} />;
 
