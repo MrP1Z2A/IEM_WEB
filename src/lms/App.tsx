@@ -11,6 +11,7 @@ import { INITIAL_USER, INITIAL_COURSES, SCHOOL_EVENTS, SCHOOL_ACTIVITIES, DETAIL
 import { summarizeNotes, generateQuizFromNotes } from './services/aiService';
 import { supabase, isSupabaseConfigured } from './src/supabaseClient';
 import { changePortalPassword } from '../shared/auth/portalLogin';
+import { endPortalSession } from '../shared/auth/portalSession';
 import { REPORT_CARD_BUCKET, getAchievementDateValue, getStoragePublicUrl, isMissingColumnError } from '../shared/portalDataUtils';
 import Messaging from './components/Messaging';
 import TeacherExams from './components/TeacherExams';
@@ -1440,6 +1441,7 @@ const App: React.FC<AppProps> = ({ onSwitch, schoolId, schoolName, onSchoolIdCha
   };
 
   const handleLogout = () => {
+    void endPortalSession();
     setIsLoggedIn(false);
     setUser(INITIAL_USER);
     setSelectedCourse(null);

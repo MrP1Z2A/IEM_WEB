@@ -1,7 +1,7 @@
 
 import React, { useState } from 'react';
 import { Mail, ShieldCheck, AlertCircle, Info } from 'lucide-react';
-import { findStudentsByParentEmail } from '../../shared/auth/portalLogin';
+import { startParentSession } from '../../shared/auth/portalSession';
 import logoIem from '../../sms/src/LOGO_IEM.png';
 import {
   buildParentMessagingId,
@@ -36,7 +36,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onBackToHubs }) => {
 
     try {
       const normalizedEmail = normalizeParentMessagingEmail(email);
-      const data = await findStudentsByParentEmail(normalizedEmail);
+      const data = await startParentSession(normalizedEmail);
 
       if (data && data.length > 0) {
         const schoolId = data[0].school_id || '';
