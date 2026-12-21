@@ -4,6 +4,7 @@ import { supabase } from '../src/supabaseClient';
 import { Contact, Message, User, MessageGroup, GroupMember, UserRole } from '../types';
 import { buildParentMessagingUsers, isParentMessagingId } from '../../shared/messaging/parentMessaging';
 import ClassGroupSuggestions from '../../shared/messaging/ClassGroupSuggestions';
+import { fetchStudentDirectory } from '../../shared/directory/studentDirectory';
 
 interface MessagingProps {
   currentUser: User;
@@ -131,13 +132,22 @@ const Messaging: React.FC<MessagingProps> = ({ currentUser, schoolId }) => {
     if (!supabase) return;
     setIsLoadingContacts(true);
     try {
-      const [{ data: teachers }, { data: students }, { data: services }] = await Promise.all([
-        supabase.from('teachers').select('id, name, email, avatar, teacherschool_id, staffschool_id').eq('school_id', schoolId),
-        supabase
+      // Students only get the safe student list (names, emails, pictures).
+      const loadStudents = async (): Promise<{ data: any[] | null }> => {
+        if (currentUser.role === UserRole.STUDENT) {
+          const directory = await fetchStudentDirectory();
+          if (directory) return { data: directory.filter((s) => s.id !== currentUser.id) };
+        }
+        return supabase
           .from('students')
           .select('id, name, email, avatar, studentschool_id, parent_name, parent_email, secondary_parent_name, secondary_parent_email')
           .eq('school_id', schoolId)
-          .neq('id', currentUser.id),
+          .neq('id', currentUser.id);
+      };
+
+      const [{ data: teachers }, { data: students }, { data: services }] = await Promise.all([
+        supabase.from('teachers').select('id, name, email, avatar, teacherschool_id, staffschool_id').eq('school_id', schoolId),
+        loadStudents(),
         supabase.from('student_services').select('id, name, email, avatar, staffschool_id').eq('school_id', schoolId),
       ]);
 

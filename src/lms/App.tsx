@@ -12,6 +12,7 @@ import { summarizeNotes, generateQuizFromNotes } from './services/aiService';
 import { supabase, isSupabaseConfigured } from './src/supabaseClient';
 import { changePortalPassword } from '../shared/auth/portalLogin';
 import { checkPortalSession, endPortalSession, setReloginNotice } from '../shared/auth/portalSession';
+import { fetchStudentDirectory } from '../shared/directory/studentDirectory';
 import { REPORT_CARD_BUCKET, getAchievementDateValue, getStoragePublicUrl, isMissingColumnError } from '../shared/portalDataUtils';
 import Messaging from './components/Messaging';
 import TeacherExams from './components/TeacherExams';
@@ -193,6 +194,15 @@ const formatAttendanceRate = (value?: string | number | null) => {
 const LOGIN_STORAGE_KEY = 'iem_logged_in';
 const USER_STORAGE_KEY = 'iem_user';
 const VIEWED_NOTICES_STORAGE_KEY = 'iem_viewed_notice_ids';
+
+// Find the logged-in person's own record: by record id (every login since
+// Phase 1 has one); only very old saved logins fall back to email/name.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const matchOwnRecord = (query: any, recordId: string | undefined, login: string): any => {
+  if (recordId) return query.eq('id', recordId);
+  const safe = String(login || '').replace(/["\\,()]/g, '');
+  return query.or(`email.eq."${safe}",name.eq."${safe}"`);
+};
 
 const getStoredLoginState = () => {
   if (typeof window === 'undefined') return false;
@@ -766,10 +776,11 @@ const App: React.FC<AppProps> = ({ onSwitch, schoolId, schoolName, onSchoolIdCha
 
     if (user.role === UserRole.TEACHER) {
       // Load Teacher Profile
-      let teacherQuery = supabase
-        .from('teachers')
-        .select('*, teacherschool_id')
-        .or(`email.eq."${user.email}",name.eq."${user.email}"`);
+      let teacherQuery = matchOwnRecord(
+        supabase.from('teachers').select('*, teacherschool_id'),
+        user.teacherId || (user.id !== INITIAL_USER.id ? user.id : undefined),
+        user.email
+      );
 
       if (schoolId) teacherQuery = teacherQuery.eq('school_id', schoolId);
 
@@ -840,10 +851,11 @@ const App: React.FC<AppProps> = ({ onSwitch, schoolId, schoolName, onSchoolIdCha
     }
 
     if (user.role === UserRole.STUDENT_SERVICE) {
-      let serviceQuery = supabase
-        .from('student_services')
-        .select('*, staffschool_id')
-        .or(`email.eq."${user.email}",name.eq."${user.email}"`);
+      let serviceQuery = matchOwnRecord(
+        supabase.from('student_services').select('*, staffschool_id'),
+        user.id !== INITIAL_USER.id ? user.id : undefined,
+        user.email
+      );
 
       if (schoolId) serviceQuery = serviceQuery.eq('school_id', schoolId);
 
@@ -871,10 +883,13 @@ const App: React.FC<AppProps> = ({ onSwitch, schoolId, schoolName, onSchoolIdCha
     }
 
     // Load Student Profile (Existing logic)
-    let studentQuery = supabase
-      .from('students')
-      .select('id, name, avatar, email, attendanceRate, school_id, date_of_birth, parent_name, parent_number, parent_email, phone, address, studentschool_id')
-      .or(`email.eq."${user.email}",name.eq."${user.email}"`);
+    let studentQuery = matchOwnRecord(
+      supabase
+        .from('students')
+        .select('id, name, avatar, email, attendanceRate, school_id, date_of_birth, parent_name, parent_number, parent_email, phone, address, studentschool_id'),
+      user.studentId,
+      user.email
+    );
 
     if (schoolId) {
       studentQuery = studentQuery.eq('school_id', schoolId);
@@ -2848,15 +2863,22 @@ const App: React.FC<AppProps> = ({ onSwitch, schoolId, schoolName, onSchoolIdCha
         if (supabase && isSupabaseConfigured) {
           setIsLoading(true);
           try {
-            // 1. Fetch students for this class
-            const { data: stdData, error: stdError } = await supabase
-              .from('students')
-              .select('id, name, email')
-              .eq('school_id', schoolId)
-              .contains('assigned_class_ids', [classItem.id]);
+            // 1. Fetch students for this class (students get the safe list)
+            const directory = user.role === UserRole.STUDENT
+              ? await fetchStudentDirectory(classItem.id)
+              : null;
+            if (directory) {
+              setSelectedClassStudents(directory.map(({ id, name, email }) => ({ id, name, email })));
+            } else {
+              const { data: stdData, error: stdError } = await supabase
+                .from('students')
+                .select('id, name, email')
+                .eq('school_id', schoolId)
+                .contains('assigned_class_ids', [classItem.id]);
 
-            if (!stdError && stdData) {
-              setSelectedClassStudents(stdData);
+              if (!stdError && stdData) {
+                setSelectedClassStudents(stdData);
+              }
             }
 
             // 2. Fetch courses for this class

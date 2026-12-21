@@ -9,8 +9,44 @@
 | **Phase 1: passwords leave the browser** (`phase1_portal_login.sql` + app code) | Ready for testing. See "Phase 1 as built" below. |
 | Phase 2: parent email codes | Skipped for now at the owner's request (built in commit 727d442, reverted). Parents still sign in with email only. |
 | **Phase 3a: real sessions for students, teachers, parents** (`phase3a_portal_sessions.sql` + app code) | Done: merged and live; SQL run. |
-| **Phase 3b: lock every table to "own school only"** (`phase3b_school_lock.sql`, `phase3b_storage_lock.sql`, `phase3b_rollback.sql` + app code) | Ready for testing. See "Phase 3b as built". |
-| Phase 3c: within a school (a student sees only their own records, a parent only their children) | After 3b. |
+| **Phase 3b: lock every table to "own school only"** (`phase3b_school_lock.sql`, `phase3b_storage_lock.sql`, `phase3b_rollback.sql` + app code) | Done: merged; table lock run live, all apps checked. File lock: run a few days later. |
+| **Phase 3c: within a school** (`phase3c_within_school.sql`, `phase3c_rollback.sql` + app code) | Ready for testing. See "Phase 3c as built". |
+| Phase 3d: private buckets for receipts, report cards, homework (signed links) | Later: needs app changes wherever files are shown. |
+
+### Phase 3c as built
+
+A second layer of "restrictive" rules, checked together with the 3b school
+rule, so it can only narrow access:
+
+| | Reads | Changes |
+|---|---|---|
+| Admin / owner / staff / student-service | everything in the school | everything |
+| Teacher | teaching records, students, grades, attendance, homework, groups; **no** payments, receipts or cash book | teaching records only (classes, courses, exams, grades, attendance, homework, announcements) |
+| Student | notices, classes, exams, homework; **own** grades, attendance, report cards, payments, submissions, profile | own homework hand-ins; own picture |
+| Parent | the same, for **their children** | attach a receipt to a child's payment; send a question |
+
+* **Messages:** you read only your own direct messages and groups you belong
+  to. Admins, owners and staff still read everything (Messages Oversight).
+  Teachers keep the list of groups and members, because one-click class chats
+  need it.
+* **Column guard** (`zzz_guard_columns`): a student can change only `avatar`
+  on their own record, and a parent only the receipt columns on a payment
+  (status only to `pending_verification`). Students can't change the grade on
+  their own homework. Changes made inside database functions, such as deleting
+  a student, are not affected.
+* **Safe student list** (`school_student_directory`): students get classmates'
+  names, emails and pictures for contacts and class pages, but no birthdays,
+  phone numbers, addresses or parent details.
+* **App:** a student's contacts and class pages use the safe list, falling back
+  to the old way until the SQL is run. LMS profiles now load by record id
+  instead of a string-built `.or()` filter.
+* **Rollback:** `phase3c_rollback.sql` removes only the 3c rules and leaves
+  the 3b lock on.
+
+Tests: about 45 local database checks covering admin, student-service,
+teacher, student and parent: reads, writes, the column guard, messages,
+groups, the rollback and a second run of the script. 6 new browser checks pass,
+and all Phase 3a and 3b browser checks still pass.
 
 ### Phase 3b as built
 
