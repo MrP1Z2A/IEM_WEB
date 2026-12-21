@@ -1,7 +1,7 @@
 
 import React, { useState } from 'react';
 import { Mail, ShieldCheck, AlertCircle, Info } from 'lucide-react';
-import { supabase } from '../../sms/supabaseClient';
+import { findStudentsByParentEmail } from '../../shared/auth/portalLogin';
 import logoIem from '../../sms/src/LOGO_IEM.png';
 import {
   buildParentMessagingId,
@@ -36,12 +36,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onBackToHubs }) => {
 
     try {
       const normalizedEmail = normalizeParentMessagingEmail(email);
-      let { data, error: fetchError } = await supabase
-        .from('students')
-        .select('id, name, parent_name, parent_email, secondary_parent_name, secondary_parent_email, school_id')
-        .or(`parent_email.ilike.${normalizedEmail},secondary_parent_email.ilike.${normalizedEmail}`);
-
-      if (fetchError) throw fetchError;
+      const data = await findStudentsByParentEmail(normalizedEmail);
 
       if (data && data.length > 0) {
         const schoolId = data[0].school_id || '';

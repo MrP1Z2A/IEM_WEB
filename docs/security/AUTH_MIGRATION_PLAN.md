@@ -1,7 +1,41 @@
 # Moving login to the server: plan
 
-**Status:** proposal only. Nothing in the app or database has been changed yet.
-Please read this, run the check in step 0, and reply before any code is changed.
+**Status (December 2026):**
+
+| Step | State |
+|------|-------|
+| Read-only check (`check_rls_readonly.sql`) | Done. Confirmed anon could read **and change** `temp_password`, and every core table was open. |
+| Emergency lockdown (`emergency_lockdown.sql`) | Done and live. School/delete password hashes hidden; `set_admin_delete_password` blocked. |
+| **Phase 1: passwords leave the browser** (`phase1_portal_login.sql` + app code) | Ready for testing. See "Phase 1 as built" below. |
+| Phase 2: parent email codes | Not started. Needs custom SMTP first (Phase 0, item 3). |
+| Phase 3: real Supabase sessions + RLS by `auth.uid()` | Not started. |
+| Phase 4: remove the old path | Not started. |
+
+### Phase 1 as built (differs from the first draft below)
+
+The first draft used an Edge Function. That needs the `service_role` key and the
+Supabase CLI. Phase 1 now uses **database functions** instead, which give the
+same protection with nothing new to deploy or keep secret:
+
+- `portal_credentials`: a locked table (no browser access at all) holding bcrypt
+  hashes. The password an admin handed out is kept only until the user changes it,
+  so the SMS "View" button still works.
+- All existing `temp_password` values are moved there, and the columns are emptied.
+- A trigger catches passwords the SMS writes (new student, bulk import, edit) and
+  moves them into the locked table. Only an owner/admin/staff of the same school
+  can replace an existing password.
+- `portal_login(identifier, password)`: the login check. It never returns a password.
+  Ten wrong passwords lock that account for 15 minutes.
+- `portal_change_password(...)`: the LMS "Change password" form.
+- `admin_get_issued_password(...)`: the SMS "View" button (same-school admins only).
+- The app calls these through `src/shared/auth/portalLogin.ts`. While the SQL is
+  not installed yet, it falls back to the old lookup (with safe `.eq()` filters
+  instead of the string-built `.or()`), so **deploy the code first, then run the SQL**.
+  That fallback is the "feature flag": no Netlify variable is needed.
+
+Still open after Phase 1 (handled in Phase 3): the tables themselves are still
+readable by anyone (names, emails, parent details), and "logged in" is still a
+note in the browser. Phase 1 removes the passwords from that picture.
 
 ---
 

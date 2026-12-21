@@ -2,6 +2,7 @@ import React from 'react';
 import { jsPDF } from 'jspdf';
 import { Student } from '../types';
 import { supabase } from '../supabaseClient';
+import { getIssuedPassword } from '../../shared/auth/portalLogin';
 import * as XLSX from 'xlsx';
 
 /**
@@ -75,6 +76,7 @@ const StudentDirectory: React.FC<StudentDirectoryProps> = ({
   const [isBulkDeleting, setIsBulkDeleting] = React.useState(false);
   const [selectedStudent, setSelectedStudent] = React.useState<Student | null>(null);
   const [isTempPasswordVisible, setIsTempPasswordVisible] = React.useState(false);
+  const [revealedTempPassword, setRevealedTempPassword] = React.useState<string | null>(null);
   const [tempPasswordAuthDialogOpen, setTempPasswordAuthDialogOpen] = React.useState(false);
   const [tempPasswordAuthInput, setTempPasswordAuthInput] = React.useState('');
   const [tempPasswordAuthError, setTempPasswordAuthError] = React.useState<string | null>(null);
@@ -214,6 +216,7 @@ const StudentDirectory: React.FC<StudentDirectoryProps> = ({
 
   React.useEffect(() => {
     setIsTempPasswordVisible(false);
+    setRevealedTempPassword(null);
     setTempPasswordAuthDialogOpen(false);
     setTempPasswordAuthInput('');
     setTempPasswordAuthError(null);
@@ -293,10 +296,24 @@ const StudentDirectory: React.FC<StudentDirectoryProps> = ({
         return;
       }
 
+      // Passwords are kept in a locked table; ask the database for the one
+      // the school handed out (null once the student chose their own).
+      const result = await getIssuedPassword(
+        'student',
+        String((selectedStudent as any)?.id || ''),
+        (selectedStudent as any)?.temp_password,
+      );
+      setRevealedTempPassword(
+        result.issuedPassword
+        || (result.hasPassword ? 'Changed by the student (hidden)' : 'No password set'),
+      );
+
       setIsTempPasswordVisible(true);
       setTempPasswordAuthDialogOpen(false);
       setTempPasswordAuthInput('');
       setTempPasswordAuthError(null);
+    } catch (err: any) {
+      setTempPasswordAuthError(err?.message || 'Could not load the password.');
     } finally {
       setIsTempPasswordAuthSubmitting(false);
     }
@@ -897,7 +914,7 @@ const StudentDirectory: React.FC<StudentDirectoryProps> = ({
                 <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">temp_password</p>
                 <div className="flex items-center justify-between gap-3">
                   <p className="text-sm font-semibold break-words">
-                    {isTempPasswordVisible ? String((selectedStudent as any).temp_password || '—') : '••••••••••'}
+                    {isTempPasswordVisible ? (revealedTempPassword || '—') : '••••••••••'}
                   </p>
                   {!isTempPasswordVisible && (
                     <button

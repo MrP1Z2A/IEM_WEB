@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { UserRole } from '../types';
 // Import Supabase client and configuration flag for authentication checks.
 import { isSupabaseConfigured, supabase } from '../src/supabaseClient';
+import { portalLogin } from '../../shared/auth/portalLogin';
 import logoIem from '../../sms/src/LOGO_IEM.png';
 
 // Define props accepted by the Login component.
@@ -63,50 +64,16 @@ const Login: React.FC<LoginProps> = ({ onLogin, onBackToHubs }) => {
       // --------------------
       // SIGN IN
       // --------------------
-      // Fetch matching student credentials from students table.
-      const { data: student, error: studentError } = await supabase
-        .from('students')
-        .select('id, auth_user_id, name, email, temp_password, school_id')
-        .or(`name.eq.${identifier},email.eq.${identifier}`)
-        .eq('temp_password', password)
-        .maybeSingle();
+      // The password is checked inside the database; the browser never sees
+      // stored passwords (see src/shared/auth/portalLogin.ts).
+      const person = await portalLogin(identifier, password);
 
-      // Stop if query fails.
-      if (studentError) throw studentError;
-
-      // Successful match logs in as student.
-      if (student) {
-        onLogin(UserRole.STUDENT, student.email || student.name, student.school_id || undefined, student.id, student.auth_user_id || undefined);
-        return;
-      }
-
-      // If no student found, try matching teacher credentials from teachers table.
-      const { data: teacher, error: teacherError } = await supabase
-        .from('teachers')
-        .select('id, auth_user_id, name, email, temp_password, school_id')
-        .or(`name.eq.${identifier},email.eq.${identifier}`)
-        .eq('temp_password', password)
-        .maybeSingle();
-
-      if (teacherError) throw teacherError;
-
-      if (teacher) {
-        onLogin(UserRole.TEACHER, teacher.email || teacher.name, teacher.school_id || undefined, teacher.id, teacher.auth_user_id || undefined);
-        return;
-      }
-
-      // If no student or teacher found, try matching student services credentials from student_services table.
-      const { data: service, error: serviceError } = await supabase
-        .from('student_services')
-        .select('id, auth_user_id, name, email, temp_password, school_id')
-        .or(`name.eq.${identifier},email.eq.${identifier}`)
-        .eq('temp_password', password)
-        .maybeSingle();
-
-      if (serviceError) throw serviceError;
-
-      if (service) {
-        onLogin(UserRole.STUDENT_SERVICE, service.email || service.name, service.school_id || undefined, service.id, service.auth_user_id || undefined);
+      if (person) {
+        const role =
+          person.kind === 'teacher' ? UserRole.TEACHER
+          : person.kind === 'student_service' ? UserRole.STUDENT_SERVICE
+          : UserRole.STUDENT;
+        onLogin(role, person.email || person.name, person.schoolId || undefined, person.id, person.authUserId || undefined);
         return;
       }
 

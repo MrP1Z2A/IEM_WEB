@@ -10,6 +10,7 @@ import { Course, User, UserRole, View, Note, Quiz, ReportCard } from './types';
 import { INITIAL_USER, INITIAL_COURSES, SCHOOL_EVENTS, SCHOOL_ACTIVITIES, DETAILED_GRADES, STUDENT_ACHIEVEMENTS, SCHOOL_HIVE_POSTS, SCHOOL_CONTACTS } from './constants';
 import { summarizeNotes, generateQuizFromNotes } from './services/aiService';
 import { supabase, isSupabaseConfigured } from './src/supabaseClient';
+import { changePortalPassword } from '../shared/auth/portalLogin';
 import { REPORT_CARD_BUCKET, getAchievementDateValue, getStoragePublicUrl, isMissingColumnError } from '../shared/portalDataUtils';
 import Messaging from './components/Messaging';
 import TeacherExams from './components/TeacherExams';
@@ -1465,29 +1466,14 @@ const App: React.FC<AppProps> = ({ onSwitch, schoolId, schoolName, onSchoolIdCha
     setPasswordSuccess(null);
 
     try {
-      // 1. Identify Target Table
-      const table = user.role === UserRole.TEACHER ? 'teachers' : 'students';
+      // Checked and saved inside the database (see src/shared/auth/portalLogin.ts).
+      const kind = user.role === UserRole.TEACHER ? 'teacher' : 'student';
+      const changed = await changePortalPassword(kind, user.id, oldPassword, newPassword);
 
-      // 2. Verify current password from the database
-      const { data: dbUser, error: checkError } = await supabase
-        .from(table)
-        .select('temp_password')
-        .eq('id', user.id)
-        .maybeSingle();
-
-      if (checkError) throw checkError;
-      if (!dbUser || dbUser.temp_password !== oldPassword) {
+      if (!changed) {
         setPasswordError("Incorrect current password.");
         return;
       }
-
-      // 3. Update to new password in the database
-      const { error: updateError } = await supabase
-        .from(table)
-        .update({ temp_password: newPassword })
-        .eq('id', user.id);
-
-      if (updateError) throw updateError;
 
       setPasswordSuccess("Password updated successfully!");
       setOldPassword('');
