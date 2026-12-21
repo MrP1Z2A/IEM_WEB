@@ -9,7 +9,7 @@ import {
   buildParentMessagingId, 
   findParentMessagingUserByEmail 
 } from './shared/messaging/parentMessaging';
-import { portalLogin, findStudentsByParentEmail } from './shared/auth/portalLogin';
+import { startPortalSession, startParentSession as lookupParentWithSession } from './shared/auth/portalSession';
 import logoIem from './sms/src/LOGO_IEM.png';
 import { Mail, Lock, LogIn, ShieldAlert, Eye, EyeOff } from 'lucide-react';
 
@@ -165,7 +165,7 @@ export default function Portal() {
       if (isParentLogin) {
         // Parent Sign In (no password yet; email codes come in phase 2)
         const normalizedEmail = normalizeParentMessagingEmail(identifier);
-        const students = await findStudentsByParentEmail(normalizedEmail);
+        const students = await lookupParentWithSession(normalizedEmail);
 
         if (students.length > 0) {
           startParentSession(students, normalizedEmail);
@@ -177,7 +177,7 @@ export default function Portal() {
 
       // Student / teacher / student-service sign in. The password is checked
       // inside the database; the browser never sees stored passwords.
-      const person = await portalLogin(identifier, password);
+      const person = await startPortalSession(identifier, password);
 
       if (person?.kind === 'student') {
         const newUser = {
@@ -251,7 +251,7 @@ export default function Portal() {
 
       // Fallback for parents who typed a password anyway
       const normalizedEmail = normalizeParentMessagingEmail(identifier);
-      const parentStudents = await findStudentsByParentEmail(normalizedEmail);
+      const parentStudents = await lookupParentWithSession(normalizedEmail);
 
       if (parentStudents.length > 0) {
         startParentSession(parentStudents, normalizedEmail);

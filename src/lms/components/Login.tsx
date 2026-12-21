@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { UserRole } from '../types';
 // Import Supabase client and configuration flag for authentication checks.
 import { isSupabaseConfigured, supabase } from '../src/supabaseClient';
-import { portalLogin } from '../../shared/auth/portalLogin';
+import { startPortalSession } from '../../shared/auth/portalSession';
 import logoIem from '../../sms/src/LOGO_IEM.png';
 
 // Define props accepted by the Login component.
@@ -66,7 +66,7 @@ const Login: React.FC<LoginProps> = ({ onLogin, onBackToHubs }) => {
       // --------------------
       // The password is checked inside the database; the browser never sees
       // stored passwords (see src/shared/auth/portalLogin.ts).
-      const person = await portalLogin(identifier, password);
+      const person = await startPortalSession(identifier, password);
 
       if (person) {
         const role =

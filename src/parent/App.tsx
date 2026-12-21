@@ -17,6 +17,7 @@ import MessagingCenter from './components/MessagingCenter';
 import PaymentCheckout from './components/PaymentCheckout';
 import { fetchParentPortalData, PaymentRecord, SchoolPaymentQr } from './services/smsService';
 import { buildParentMessagingId, getFallbackParentName } from '../shared/messaging/parentMessaging';
+import { endPortalSession } from '../shared/auth/portalSession';
 
 type ParentView = 'dashboard' | 'student' | 'institution' | 'messages' | 'news' | 'finance' | 'notice-detail' | 'checkout';
 
@@ -267,6 +268,7 @@ const ParentApp: React.FC<ParentAppProps> = ({ onSwitch }) => {
   };
 
   const handleLogout = () => {
+    void endPortalSession();
     setIsLoggedIn(false);
     setParentData(null);
     setActiveStudentId(null);

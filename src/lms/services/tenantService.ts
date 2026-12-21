@@ -20,6 +20,20 @@ export const getCurrentTenantContext = async (): Promise<TenantContext> => {
     throw new Error('User context not found in session.');
   }
 
+  // Students / teachers have a portal session (docs/security/phase3a_portal_sessions.sql):
+  // ask the database which school it belongs to.
+  if ((user as any).is_anonymous) {
+    const { data: person, error: personError } = await supabase.rpc('app_person');
+    if (!personError && person?.school_id) {
+      return {
+        userId: user.id,
+        schoolId: String(person.school_id),
+        role: String(person.kind || 'student'),
+      };
+    }
+    throw new Error('Your session has expired. Please log out and log in again.');
+  }
+
   let profile: any = null;
   let profileError: any = null;
   let attempts = 0;

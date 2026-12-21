@@ -7,8 +7,33 @@
 | Read-only check (`check_rls_readonly.sql`) | Done. Confirmed anon could read **and change** `temp_password`, and every core table was open. |
 | Emergency lockdown (`emergency_lockdown.sql`) | Done and live. School/delete password hashes hidden; `set_admin_delete_password` blocked. |
 | **Phase 1: passwords leave the browser** (`phase1_portal_login.sql` + app code) | Ready for testing. See "Phase 1 as built" below. |
-| Phase 2: parent email codes | Not started. Needs custom SMTP first (Phase 0, item 3). |
-| Phase 3: real Supabase sessions + RLS by `auth.uid()` | Not started. |
+| Phase 2: parent email codes | Skipped for now at the owner's request (built in commit 727d442, reverted). Parents still sign in with email only. |
+| **Phase 3a: real sessions for students, teachers, parents** (`phase3a_portal_sessions.sql` + app code) | Ready for testing. Nothing is locked yet. |
+| Phase 3b: lock every table to "own school only" | Planned from the results of `phase3_inventory.sql`. |
+| Phase 3c: within a school (a student sees only their own records, a parent only their children) | After 3b. |
+
+### Phase 3a as built
+
+Students, teachers and parents never had a Supabase session, so the database saw
+them as "anyone" and no table could be locked without breaking the LMS and the
+parent app. Now every login also:
+
+1. starts a throw-away **anonymous** Supabase session (needs "Allow anonymous
+   sign-ins", which school onboarding already uses), and
+2. calls `portal_start_session(identifier, password)` (the password is checked
+   again in the database) or `parent_start_session(email)`. That records in
+   `portal_sessions` which person and school the session belongs to.
+
+`app_school_id()` and `app_person()` answer "which school / who is calling?" for
+admins (from `profiles`) and portal users (from `portal_sessions`). The 3b and 3c
+policies will use them. Logout calls `portal_end_session()` and signs out.
+
+If anonymous sign-ins are off, rate-limited, or the SQL isn't installed yet, the
+login falls back to the Phase 1 behaviour, so it never fails because of this.
+
+**Limitation (Phase 2 skipped):** a parent session is still created from the email
+alone, so 3c can limit a parent to *their* children, but can't prove the person
+is the parent.
 | Phase 4: remove the old path | Not started. |
 
 ### Phase 1 as built (differs from the first draft below)
