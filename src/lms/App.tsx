@@ -13,6 +13,7 @@ import { supabase, isSupabaseConfigured } from './src/supabaseClient';
 import { changePortalPassword } from '../shared/auth/portalLogin';
 import { checkPortalSession, endPortalSession, setReloginNotice } from '../shared/auth/portalSession';
 import { fetchStudentDirectory } from '../shared/directory/studentDirectory';
+import { signFileUrl } from '../shared/storage/signedFiles';
 import { REPORT_CARD_BUCKET, getAchievementDateValue, getStoragePublicUrl, isMissingColumnError } from '../shared/portalDataUtils';
 import Messaging from './components/Messaging';
 import TeacherExams from './components/TeacherExams';
@@ -623,15 +624,16 @@ const App: React.FC<AppProps> = ({ onSwitch, schoolId, schoolName, onSchoolIdCha
                 .order('created_at', { ascending: false });
 
               if (reportCardData) {
-                setDynamicReportCards(reportCardData.map((row) => ({
+                // Report cards are private files: each link is signed (Phase 3d).
+                setDynamicReportCards(await Promise.all(reportCardData.map(async (row) => ({
                   id: row.id,
                   title: row.title || row.file_name || 'Report Card',
                   reportDate: new Date(row.report_date || row.created_at).toLocaleDateString(),
                   reportType: row.report_type || 'uploaded',
                   filePath: row.file_path || null,
                   fileName: row.file_name || null,
-                  fileUrl: getReportCardFileUrl(row.file_path || null),
-                })));
+                  fileUrl: (await signFileUrl(getReportCardFileUrl(row.file_path || null), REPORT_CARD_BUCKET)) || undefined,
+                }))));
               }
 
               const achievementsResult = await (async () => {

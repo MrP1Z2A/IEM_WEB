@@ -7,6 +7,7 @@ import {
   getStoragePublicUrl,
   isMissingColumnError,
 } from '../../shared/portalDataUtils';
+import { signFileUrl } from '../../shared/storage/signedFiles';
 
 export interface SubjectResult {
   name: string;
@@ -372,7 +373,8 @@ export const fetchParentPortalData = async (
       rank: rc.rank || '—',
       attendance: attendance.rate,
       subjects,
-      file_url: getStoragePublicUrl(supabase, REPORT_CARD_BUCKET, rc.file_url || rc.attachment_url || rc.file_path),
+      // private file (Phase 3d): signed link
+      file_url: (await signFileUrl(getStoragePublicUrl(supabase, REPORT_CARD_BUCKET, rc.file_url || rc.attachment_url || rc.file_path), REPORT_CARD_BUCKET)) || undefined,
       file_name: rc.file_name || deriveFileName(rc.file_url || rc.attachment_url || rc.file_path),
       title: rc.title || rc.name,
     };
@@ -440,7 +442,7 @@ export const fetchParentPortalData = async (
 
     if (qrData && qrData.qr_image_url) {
       schoolPaymentQr = {
-        qr_image_url: qrData.qr_image_url,
+        qr_image_url: (await signFileUrl(qrData.qr_image_url)) || qrData.qr_image_url,
         bank_name: qrData.bank_name || undefined,
         account_name: qrData.account_name || undefined,
         account_number: qrData.account_number || undefined,
