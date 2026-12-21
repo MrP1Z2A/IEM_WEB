@@ -75,21 +75,12 @@ const getStoredAdminPasswordHash = async (schoolId: string) => {
     throw securityError;
   }
 
-  if (securitySettings?.delete_password_hash) {
-    return String(securitySettings.delete_password_hash);
-  }
-
-  const { data: school, error: schoolError } = await supabase
-    .from('schools')
-    .select('password_hash')
-    .eq('id', schoolId)
-    .maybeSingle();
-
-  if (schoolError) {
-    throw schoolError;
-  }
-
-  return school?.password_hash ? String(school.password_hash) : '';
+  // schools.password_hash is no longer readable from the browser
+  // (docs/security/emergency_lockdown.sql). Every school with a password has a
+  // matching row here: the database copies it in via a trigger and a backfill.
+  return securitySettings?.delete_password_hash
+    ? String(securitySettings.delete_password_hash)
+    : '';
 };
 
 export const verifySchoolAdminPassword = async (schoolId: string, password: string) => {

@@ -97,7 +97,7 @@ export default function AboutSchool({ schoolId, onSchoolProfileChange }: AboutSc
       const nextLogoUrl = await getUnicornSchoolLogoDataUri();
       const { data: school, error: loadError } = await supabase
         .from('schools')
-        .select('*')
+        .select('id, name, about, logo_url, banner_url, phone, email, address')
         .eq('id', schoolId)
         .single();
 
