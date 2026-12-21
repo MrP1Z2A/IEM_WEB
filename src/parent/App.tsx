@@ -17,7 +17,7 @@ import MessagingCenter from './components/MessagingCenter';
 import PaymentCheckout from './components/PaymentCheckout';
 import { fetchParentPortalData, PaymentRecord, SchoolPaymentQr } from './services/smsService';
 import { buildParentMessagingId, getFallbackParentName } from '../shared/messaging/parentMessaging';
-import { endPortalSession } from '../shared/auth/portalSession';
+import { checkPortalSession, endPortalSession, setReloginNotice } from '../shared/auth/portalSession';
 
 type ParentView = 'dashboard' | 'student' | 'institution' | 'messages' | 'news' | 'finance' | 'notice-detail' | 'checkout';
 
@@ -267,7 +267,7 @@ const ParentApp: React.FC<ParentAppProps> = ({ onSwitch }) => {
     localStorage.setItem('iem_parent_data', JSON.stringify(data));
   };
 
-  const handleLogout = () => {
+  const clearSession = () => {
     void endPortalSession();
     setIsLoggedIn(false);
     setParentData(null);
@@ -275,8 +275,26 @@ const ParentApp: React.FC<ParentAppProps> = ({ onSwitch }) => {
     setSidebarOpen(false);
     localStorage.removeItem(PARENT_SESSION_KEY);
     localStorage.removeItem('iem_parent_data');
+  };
+
+  const handleLogout = () => {
+    clearSession();
     if (onSwitch) onSwitch();
   };
+
+  // Parents who logged in before secure sessions existed must log in again
+  // (checked once when the app opens). They stay on the parent login screen.
+  useEffect(() => {
+    if (localStorage.getItem(PARENT_SESSION_KEY) !== 'true') return;
+    let cancelled = false;
+    void checkPortalSession().then(state => {
+      if (cancelled || state !== 'missing') return;
+      setReloginNotice();
+      clearSession();
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (!isLoggedIn) return <LoginPage onLogin={handleLogin} onBackToHubs={onSwitch} />;
 
