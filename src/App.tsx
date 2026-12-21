@@ -9,6 +9,7 @@ import {
   buildParentMessagingId, 
   findParentMessagingUserByEmail 
 } from './shared/messaging/parentMessaging';
+import { portalLogin, findStudentsByParentEmail } from './shared/auth/portalLogin';
 import logoIem from './sms/src/LOGO_IEM.png';
 import { Mail, Lock, LogIn, ShieldAlert, Eye, EyeOff } from 'lucide-react';
 
@@ -126,6 +127,31 @@ export default function Portal() {
     setAppMode('portal');
   };
 
+  const startParentSession = (students: any[], normalizedEmail: string) => {
+    const schoolId = students[0].school_id || '';
+    const parentUser = schoolId
+      ? findParentMessagingUserByEmail(schoolId, students, normalizedEmail)
+      : null;
+
+    const parentData = {
+      email: normalizedEmail,
+      parentId: parentUser?.id || buildParentMessagingId(schoolId, normalizedEmail),
+      parentName: parentUser?.name || getFallbackParentName(normalizedEmail),
+      studentIds: students.map(s => s.id),
+      studentNames: students.map(s => s.name),
+      schoolId,
+    };
+
+    localStorage.setItem('iem_parent_session', 'true');
+    localStorage.setItem('iem_parent_data', JSON.stringify(parentData));
+
+    if (schoolId) {
+      updateSchoolId(schoolId, schoolName);
+    }
+
+    setAppMode('parent');
+  };
+
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!identifier.trim()) return;
@@ -137,178 +163,102 @@ export default function Portal() {
       const isParentLogin = !password.trim();
 
       if (isParentLogin) {
-        // Parent Sign In (no password required)
+        // Parent Sign In (no password yet; email codes come in phase 2)
         const normalizedEmail = normalizeParentMessagingEmail(identifier);
-        let { data, error: fetchError } = await supabase
-          .from('students')
-          .select('id, name, parent_name, parent_email, secondary_parent_name, secondary_parent_email, school_id')
-          .or(`parent_email.ilike.${normalizedEmail},secondary_parent_email.ilike.${normalizedEmail}`);
+        const students = await findStudentsByParentEmail(normalizedEmail);
 
-        if (fetchError) throw fetchError;
-
-        if (data && data.length > 0) {
-          const schoolId = data[0].school_id || '';
-          const parentUser = schoolId
-            ? findParentMessagingUserByEmail(schoolId, data, normalizedEmail)
-            : null;
-
-          const parentData = {
-            email: normalizedEmail,
-            parentId: parentUser?.id || buildParentMessagingId(schoolId, normalizedEmail),
-            parentName: parentUser?.name || getFallbackParentName(normalizedEmail),
-            studentIds: data.map(s => s.id),
-            studentNames: data.map(s => s.name),
-            schoolId,
-          };
-
-          localStorage.setItem('iem_parent_session', 'true');
-          localStorage.setItem('iem_parent_data', JSON.stringify(parentData));
-          
-          if (schoolId) {
-            updateSchoolId(schoolId, schoolName);
-          }
-
-          setAppMode('parent');
+        if (students.length > 0) {
+          startParentSession(students, normalizedEmail);
         } else {
           throw new Error('No student records found linked to this parent email address.');
         }
-      } else {
-        // Student/Teacher Sign In (password required)
-        // 1. Check students table
-        const { data: student, error: studentError } = await supabase
-          .from('students')
-          .select('id, auth_user_id, name, email, temp_password, school_id')
-          .or(`name.eq.${identifier},email.eq.${identifier}`)
-          .eq('temp_password', password)
-          .maybeSingle();
-
-        if (studentError) throw studentError;
-
-        if (student) {
-          const newUser = {
-            id: student.id,
-            role: 'STUDENT',
-            email: student.email || student.name,
-            name: student.name,
-            schoolId: student.school_id,
-            studentId: student.id,
-            eduLevel: 'Student Portal Access'
-          };
-          localStorage.setItem('iem_logged_in', 'true');
-          localStorage.setItem('iem_user', JSON.stringify(newUser));
-          
-          if (student.school_id) {
-            updateSchoolId(student.school_id, schoolName);
-          }
-
-          setAppMode('lms');
-          return;
-        }
-
-        // 2. Check teachers table
-        const { data: teacher, error: teacherError } = await supabase
-          .from('teachers')
-          .select('id, auth_user_id, name, email, temp_password, school_id')
-          .or(`name.eq.${identifier},email.eq.${identifier}`)
-          .eq('temp_password', password)
-          .maybeSingle();
-
-        if (teacherError) throw teacherError;
-
-        if (teacher) {
-          const newUser = {
-            id: teacher.id,
-            role: 'TEACHER',
-            email: teacher.email || teacher.name,
-            name: teacher.name,
-            schoolId: teacher.school_id,
-            teacherId: teacher.id,
-          };
-          localStorage.setItem('iem_logged_in', 'true');
-          localStorage.setItem('iem_user', JSON.stringify(newUser));
-
-          if (teacher.school_id) {
-            updateSchoolId(teacher.school_id, schoolName);
-          }
-
-          setAppMode('lms');
-          return;
-        }
-
-        // 3. Check student_services table
-        const { data: studentService, error: studentServiceError } = await supabase
-          .from('student_services')
-          .select('id, auth_user_id, name, email, temp_password, school_id')
-          .or(`name.eq.${identifier},email.eq.${identifier}`)
-          .eq('temp_password', password)
-          .maybeSingle();
-
-        if (studentServiceError) throw studentServiceError;
-
-        if (studentService) {
-          // Log them in to Supabase Auth so they have a valid session in SMSApp
-          if (studentService.email) {
-            const { error: signInError } = await supabase.auth.signInWithPassword({
-              email: studentService.email,
-              password: password,
-            });
-            if (signInError) throw signInError;
-          }
-
-          const newUser = {
-            id: studentService.id,
-            role: 'student_service',
-            email: studentService.email || studentService.name,
-            name: studentService.name,
-            schoolId: studentService.school_id,
-            studentServiceId: studentService.id,
-          };
-          localStorage.setItem('iem_logged_in', 'true');
-          localStorage.setItem('iem_user', JSON.stringify(newUser));
-
-          if (studentService.school_id) {
-            updateSchoolId(studentService.school_id, schoolName);
-          }
-
-          setAppMode('student_service');
-          return;
-        }
-
-        // 3. Fallback check for parents who typed a password anyway
-        const normalizedEmail = normalizeParentMessagingEmail(identifier);
-        let { data: parentFallback } = await supabase
-          .from('students')
-          .select('id, name, parent_name, parent_email, secondary_parent_name, secondary_parent_email, school_id')
-          .or(`parent_email.ilike.${normalizedEmail},secondary_parent_email.ilike.${normalizedEmail}`);
-
-        if (parentFallback && parentFallback.length > 0) {
-          const schoolId = parentFallback[0].school_id || '';
-          const parentUser = schoolId
-            ? findParentMessagingUserByEmail(schoolId, parentFallback, normalizedEmail)
-            : null;
-
-          const parentData = {
-            email: normalizedEmail,
-            parentId: parentUser?.id || buildParentMessagingId(schoolId, normalizedEmail),
-            parentName: parentUser?.name || getFallbackParentName(normalizedEmail),
-            studentIds: parentFallback.map(s => s.id),
-            studentNames: parentFallback.map(s => s.name),
-            schoolId,
-          };
-
-          localStorage.setItem('iem_parent_session', 'true');
-          localStorage.setItem('iem_parent_data', JSON.stringify(parentData));
-          
-          if (schoolId) {
-            updateSchoolId(schoolId, schoolName);
-          }
-
-          setAppMode('parent');
-          return;
-        }
-
-        throw new Error('Invalid email/name or password.');
+        return;
       }
+
+      // Student / teacher / student-service sign in. The password is checked
+      // inside the database; the browser never sees stored passwords.
+      const person = await portalLogin(identifier, password);
+
+      if (person?.kind === 'student') {
+        const newUser = {
+          id: person.id,
+          role: 'STUDENT',
+          email: person.email || person.name,
+          name: person.name,
+          schoolId: person.schoolId,
+          studentId: person.id,
+          eduLevel: 'Student Portal Access'
+        };
+        localStorage.setItem('iem_logged_in', 'true');
+        localStorage.setItem('iem_user', JSON.stringify(newUser));
+
+        if (person.schoolId) {
+          updateSchoolId(person.schoolId, schoolName);
+        }
+
+        setAppMode('lms');
+        return;
+      }
+
+      if (person?.kind === 'teacher') {
+        const newUser = {
+          id: person.id,
+          role: 'TEACHER',
+          email: person.email || person.name,
+          name: person.name,
+          schoolId: person.schoolId,
+          teacherId: person.id,
+        };
+        localStorage.setItem('iem_logged_in', 'true');
+        localStorage.setItem('iem_user', JSON.stringify(newUser));
+
+        if (person.schoolId) {
+          updateSchoolId(person.schoolId, schoolName);
+        }
+
+        setAppMode('lms');
+        return;
+      }
+
+      if (person?.kind === 'student_service') {
+        // Log them in to Supabase Auth so they have a valid session in SMSApp
+        if (person.email) {
+          const { error: signInError } = await supabase.auth.signInWithPassword({
+            email: person.email,
+            password: password,
+          });
+          if (signInError) throw signInError;
+        }
+
+        const newUser = {
+          id: person.id,
+          role: 'student_service',
+          email: person.email || person.name,
+          name: person.name,
+          schoolId: person.schoolId,
+          studentServiceId: person.id,
+        };
+        localStorage.setItem('iem_logged_in', 'true');
+        localStorage.setItem('iem_user', JSON.stringify(newUser));
+
+        if (person.schoolId) {
+          updateSchoolId(person.schoolId, schoolName);
+        }
+
+        setAppMode('student_service');
+        return;
+      }
+
+      // Fallback for parents who typed a password anyway
+      const normalizedEmail = normalizeParentMessagingEmail(identifier);
+      const parentStudents = await findStudentsByParentEmail(normalizedEmail);
+
+      if (parentStudents.length > 0) {
+        startParentSession(parentStudents, normalizedEmail);
+        return;
+      }
+
+      throw new Error('Invalid email/name or password.');
     } catch (err: any) {
       setError(err.message || 'Authentication failed.');
     } finally {
