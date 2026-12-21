@@ -18,7 +18,7 @@ export default function SchoolInfo({ schoolId }: SchoolInfoProps) {
       }
       const { data: school } = await supabase
         .from('schools')
-        .select('*')
+        .select('id, name, about, logo_url, banner_url, phone, email, address')
         .eq('id', schoolId)
         .single();
       

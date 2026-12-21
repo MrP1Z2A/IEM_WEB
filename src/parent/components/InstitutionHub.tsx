@@ -33,7 +33,7 @@ const InstitutionHub: React.FC<InstitutionHubProps> = ({ schoolId, parentEmail }
       try {
         const { data: school } = await supabase
           .from('schools')
-          .select('*')
+          .select('id, name, about, logo_url, banner_url, phone, email, address')
           .eq('id', schoolId)
           .single();
         if (school) setData(school);
