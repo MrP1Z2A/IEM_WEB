@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { UserRole } from '../types';
 // Import Supabase client and configuration flag for authentication checks.
 import { isSupabaseConfigured, supabase } from '../src/supabaseClient';
-import { startPortalSession } from '../../shared/auth/portalSession';
+import { clearReloginNotice, readReloginNotice, startPortalSession } from '../../shared/auth/portalSession';
 import logoIem from '../../sms/src/LOGO_IEM.png';
 
 // Define props accepted by the Login component.
@@ -23,7 +23,8 @@ const Login: React.FC<LoginProps> = ({ onLogin, onBackToHubs }) => {
   // Toggle password input between hidden and visible modes.
   const [passwordVisible, setPasswordVisible] = useState(false);
   // Store auth errors and success-like feedback messages.
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => readReloginNotice() ?? '');
+  useEffect(() => { clearReloginNotice(); }, []);
   // Disable actions and show waiting text while auth request is running.
   const [loading, setLoading] = useState(false);
 

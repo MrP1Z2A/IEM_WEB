@@ -8,9 +8,62 @@
 | Emergency lockdown (`emergency_lockdown.sql`) | Done and live. School/delete password hashes hidden; `set_admin_delete_password` blocked. |
 | **Phase 1: passwords leave the browser** (`phase1_portal_login.sql` + app code) | Ready for testing. See "Phase 1 as built" below. |
 | Phase 2: parent email codes | Skipped for now at the owner's request (built in commit 727d442, reverted). Parents still sign in with email only. |
-| **Phase 3a: real sessions for students, teachers, parents** (`phase3a_portal_sessions.sql` + app code) | Ready for testing. Nothing is locked yet. |
-| Phase 3b: lock every table to "own school only" | Planned from the results of `phase3_inventory.sql`. |
+| **Phase 3a: real sessions for students, teachers, parents** (`phase3a_portal_sessions.sql` + app code) | Done: merged and live; SQL run. |
+| **Phase 3b: lock every table to "own school only"** (`phase3b_school_lock.sql`, `phase3b_storage_lock.sql`, `phase3b_rollback.sql` + app code) | Ready for testing. See "Phase 3b as built". |
 | Phase 3c: within a school (a student sees only their own records, a parent only their children) | After 3b. |
+
+### Phase 3b as built
+
+Pre-check (`phase3b_precheck.sql`, run live): no rows without a school and no
+rows with an unknown school in any table, so nothing is hidden by the lock.
+
+What the SQL does:
+
+* `phase3b_school_lock.sql`: on 30 school tables, plus `message_group_members`
+  (through its group) and `profiles` (read only), it replaces every policy with
+  a single one: *signed in, and the row's `school_id` is the caller's school*
+  (`app_school_id()`: the profile for admins, `portal_sessions` for
+  everyone else). The visitor role loses all access. New rows without a
+  `school_id` get the caller's school (trigger `aa_fill_school_id`).
+  `school_lock_active()` tells the app that the lock is on.
+* `phase3b_storage_lock.sql`: uploading, replacing, deleting and listing files
+  need a signed-in caller with a school. Opening a file by its public link is
+  unchanged.
+* `phase3b_rollback.sql`: puts the old open rules back. Part 1 covers tables,
+  part 2 covers storage.
+
+What the app does:
+
+* **Before the lock** nothing changes. If a throw-away session can't be
+  created, login falls back to the old way as before.
+* **After the lock**, anyone who logged in the old way (or whose session ended)
+  is sent to the login screen once, with "For your security, please log in
+  again." A login that can't create a session shows "Could not start a secure
+  session. Please wait a minute and try again." instead of logging in to empty
+  pages.
+* Student-service staff, who use the SMS screens, now find their school from
+  their session, as the LMS already does.
+
+Order of steps (owner):
+
+1. Merge the PR and wait for Netlify to publish it.
+2. **Supabase -> Authentication -> Rate Limits: raise "anonymous sign-ins"
+   (default 30 per hour per IP address) to 1000.** Every student, teacher and
+   parent login creates one throw-away session. A school computer room or
+   phone network shares one IP address, so 30 an hour is far too few.
+3. Log in once as a student and once as a parent on iemsms.com, then run
+   `select person_kind, count(*) from public.portal_sessions group by 1;`.
+   Both kinds must appear.
+4. Run `phase3b_school_lock.sql`. Its last result must show `locked = true`
+   on every row. Try the admin, LMS and parent apps.
+5. A day or two later, run `phase3b_storage_lock.sql`.
+6. If anything breaks, run `phase3b_rollback.sql` and tell me what you saw.
+
+Tests: 29 local database checks. A visitor gets nothing; an admin, a student
+and a parent see only their own school; another school's rows cannot be read,
+changed or written into; a stranger with a throw-away session sees nothing; a
+student's access stops at logout; and the rollback and a second run of the
+lock both work. 13 new browser checks plus the 14 Phase 3a ones also pass.
 
 ### Phase 3a as built
 

@@ -44,6 +44,23 @@ const ensureAnonymousSession = async (): Promise<boolean> => {
   }
 };
 
+/**
+ * True once the "own school only" lock (docs/security/phase3b_school_lock.sql)
+ * is switched on. From then on a login without a session would only show empty
+ * pages, so sessions become required. Before that the old way keeps working.
+ */
+const schoolLockActive = async (): Promise<boolean> => {
+  try {
+    const { data, error } = await supabase.rpc('school_lock_active');
+    return !error && data === true;
+  } catch {
+    return false;
+  }
+};
+
+const SESSION_FAILED_MESSAGE =
+  'Could not start a secure session. Please wait a minute and try again.';
+
 /** Student / teacher / student-service login that also records a session. */
 export const startPortalSession = async (identifier: string, password: string): Promise<PortalPerson | null> => {
   const trimmed = identifier.trim();
@@ -70,8 +87,10 @@ export const startPortalSession = async (identifier: string, password: string): 
 
     // Wrong-password lockout and similar messages are meant for the user.
     if (!isMissingFunction(error) && error.code === 'P0001') throw error;
-    warn('portal_start_session unavailable; using the plain login', error);
+    warn('portal_start_session failed', error);
   }
+
+  if (await schoolLockActive()) throw new Error(SESSION_FAILED_MESSAGE);
 
   return portalLogin(trimmed, password);
 };
@@ -84,8 +103,10 @@ export const startParentSession = async (email: string): Promise<any[]> => {
   if (await ensureAnonymousSession()) {
     const { data, error } = await supabase.rpc('parent_start_session', { p_email: normalized });
     if (!error) return Array.isArray(data) ? data : [];
-    warn('parent_start_session unavailable; using the plain lookup', error);
+    warn('parent_start_session failed', error);
   }
+
+  if (await schoolLockActive()) throw new Error(SESSION_FAILED_MESSAGE);
 
   return findStudentsByParentEmail(normalized);
 };
@@ -102,5 +123,61 @@ export const endPortalSession = async (): Promise<void> => {
     await supabase.auth.signOut();
   } catch (error) {
     warn('logout cleanup failed', error);
+  }
+};
+
+export type PortalSessionState = 'ok' | 'missing' | 'unknown';
+
+/**
+ * For users who are already "logged in" (a note in the browser):
+ *  - 'ok'      the browser holds a session the database recognises
+ *  - 'missing' the school lock is on but this browser has no recognised session
+ *              (logged in the old way, or the session ended): log in again
+ *  - 'unknown' the lock is not on yet, or the check could not run: change nothing
+ */
+export const checkPortalSession = async (): Promise<PortalSessionState> => {
+  try {
+    if (!(await schoolLockActive())) return 'unknown';
+
+    const { data } = await supabase.auth.getSession();
+    if (!data?.session) return 'missing';
+
+    const { data: person, error } = await supabase.rpc('app_person');
+    if (error) return 'unknown';
+    return person ? 'ok' : 'missing';
+  } catch {
+    return 'unknown';
+  }
+};
+
+const RELOGIN_NOTICE_KEY = 'iem_relogin_notice';
+
+/** Remember to tell the user why they are back on the login screen. */
+export const setReloginNotice = () => {
+  try {
+    sessionStorage.setItem(RELOGIN_NOTICE_KEY, '1');
+  } catch {
+    /* storage blocked: the login screen just shows no notice */
+  }
+};
+
+/** The notice to show on the login screen, or null. Read-only (safe to call twice). */
+export const readReloginNotice = (): string | null => {
+  try {
+    if (sessionStorage.getItem(RELOGIN_NOTICE_KEY)) {
+      return 'For your security, please log in again.';
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+};
+
+/** Forget the notice once the login screen has shown it. */
+export const clearReloginNotice = () => {
+  try {
+    sessionStorage.removeItem(RELOGIN_NOTICE_KEY);
+  } catch {
+    /* ignore */
   }
 };

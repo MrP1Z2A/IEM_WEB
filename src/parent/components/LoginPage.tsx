@@ -1,7 +1,7 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Mail, ShieldCheck, AlertCircle, Info } from 'lucide-react';
-import { startParentSession } from '../../shared/auth/portalSession';
+import { clearReloginNotice, readReloginNotice, startParentSession } from '../../shared/auth/portalSession';
 import logoIem from '../../sms/src/LOGO_IEM.png';
 import {
   buildParentMessagingId,
@@ -25,7 +25,8 @@ interface LoginPageProps {
 const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onBackToHubs }) => {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => readReloginNotice());
+  useEffect(() => { clearReloginNotice(); }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

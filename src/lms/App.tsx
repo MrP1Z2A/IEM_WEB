@@ -11,7 +11,7 @@ import { INITIAL_USER, INITIAL_COURSES, SCHOOL_EVENTS, SCHOOL_ACTIVITIES, DETAIL
 import { summarizeNotes, generateQuizFromNotes } from './services/aiService';
 import { supabase, isSupabaseConfigured } from './src/supabaseClient';
 import { changePortalPassword } from '../shared/auth/portalLogin';
-import { endPortalSession } from '../shared/auth/portalSession';
+import { checkPortalSession, endPortalSession, setReloginNotice } from '../shared/auth/portalSession';
 import { REPORT_CARD_BUCKET, getAchievementDateValue, getStoragePublicUrl, isMissingColumnError } from '../shared/portalDataUtils';
 import Messaging from './components/Messaging';
 import TeacherExams from './components/TeacherExams';
@@ -1439,6 +1439,21 @@ const App: React.FC<AppProps> = ({ onSwitch, schoolId, schoolName, onSchoolIdCha
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
+
+  // People who logged in before secure sessions existed have no session the
+  // database recognises; once the school lock is on they would see empty pages.
+  // Ask them to log in again (checked once when the app opens).
+  useEffect(() => {
+    if (!getStoredLoginState()) return;
+    let cancelled = false;
+    void checkPortalSession().then(state => {
+      if (cancelled || state !== 'missing') return;
+      setReloginNotice();
+      handleLogout();
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleLogout = () => {
     void endPortalSession();
