@@ -1,33 +1,28 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft, Building2, CircleDollarSign, FileText, LogOut, Plus, Printer, RefreshCw, Save, Search, ShieldCheck, Tags, X,
+  Activity, AlertTriangle, CircleDollarSign, Database, HardDrive, LogOut, RefreshCw, Save, Search, ShieldCheck, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import logoIem from '../sms/src/LOGO_IEM.png';
-import { extraFeatureChoices, FEATURE_LABELS, hasFeature, ALL_FEATURES, type FeatureKey, type SchoolPlan } from '../shared/packages/packages';
+import { PACKAGE_LABELS } from './ownerApi';
 import {
-  ownerApi, formatMMK, PACKAGE_KEYS, PACKAGE_LABELS, METHOD_LABELS,
-  type BillLine, type Invoice, type PackageKey, type Payment, type PayMethod, type PriceList, type SchoolDetail, type SchoolRow,
-  type SchoolState, type Subscription,
-} from './ownerApi';
+  opsApi, formatBytes, timeAgo, schoolFlags, platformFlags,
+  type Flag, type OpsOverview, type OpsSchool, type PlatformLimits, type TeamMember,
+} from './opsApi';
+import { btn, btnGhost, btnPrimary, ConsoleLoading, ConsoleLogin, inputCls, useConsoleSession, type ConsoleKind } from './consoleShared';
 
-const STATE_STYLE: Record<SchoolState, { label: string; cls: string }> = {
-  active: { label: 'Paid', cls: 'bg-emerald-100 text-emerald-800' },
-  trial: { label: 'Trial', cls: 'bg-sky-100 text-sky-800' },
-  grace: { label: 'Grace', cls: 'bg-amber-100 text-amber-800' },
-  overdue: { label: 'Overdue', cls: 'bg-red-100 text-red-800' },
-  suspended: { label: 'Suspended', cls: 'bg-slate-200 text-slate-700' },
-  no_date: { label: 'No paid-until date', cls: 'bg-slate-100 text-slate-600' },
+const OWNER_CONSOLE: ConsoleKind = {
+  title: 'Owner console',
+  subtitle: 'Usage, limits and health of every school. Only for the IEM owner.',
+  allowed: (role) => role === 'owner',
+  denied: 'This login is not the IEM owner. Finance staff use iemsms.com/finance.',
 };
 
-const thisMonth = () => new Date().toISOString().slice(0, 7);
-const today = () => new Date().toISOString().slice(0, 10);
+type Tab = 'overview' | 'schools' | 'team';
+const GB = 1024 ** 3;
 
-const StateBadge: React.FC<{ state: SchoolState }> = ({ state }) => (
-  <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATE_STYLE[state]?.cls ?? ''}`}>
-    {STATE_STYLE[state]?.label ?? state}
-  </span>
-);
-
+// ---------------------------------------------------------------------------
+// Small building blocks
+// ---------------------------------------------------------------------------
 const Card: React.FC<{ title: string; children: React.ReactNode; right?: React.ReactNode }> = ({ title, children, right }) => (
   <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
     <div className="mb-4 flex items-center justify-between gap-2">
@@ -38,708 +33,437 @@ const Card: React.FC<{ title: string; children: React.ReactNode; right?: React.R
   </section>
 );
 
-const inputCls = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200';
-const btn = 'inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition disabled:opacity-50';
-const btnPrimary = `${btn} bg-emerald-600 text-white hover:bg-emerald-700`;
-const btnGhost = `${btn} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
-
-const escapeHtml = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
-
-function printInvoice(inv: Invoice, school: SchoolRow) {
-  const w = window.open('', '_blank', 'width=800,height=900');
-  if (!w) return;
-  const rows = inv.lines
-    .map((l) => `<tr><td>${escapeHtml(l.label)}${l.one_time ? ' <em>(one-time)</em>' : ''}</td><td class="r">${escapeHtml(formatMMK(l.amount))}</td></tr>`)
-    .join('');
-  w.document.write(`<!DOCTYPE html><html><head><title>Invoice ${inv.number}</title><style>
-    body{font-family:Segoe UI,Arial,sans-serif;color:#0f172a;margin:40px}
-    h1{margin:0 0 4px;font-size:26px} .muted{color:#64748b} table{width:100%;border-collapse:collapse;margin-top:24px}
-    td,th{padding:10px;border-bottom:1px solid #e2e8f0;text-align:left} .r{text-align:right} tfoot td{font-weight:700;font-size:18px;border-bottom:none}
-    .stamp{display:inline-block;margin-top:16px;padding:4px 12px;border-radius:999px;font-weight:700;background:${inv.status === 'paid' ? '#d1fae5' : inv.status === 'void' ? '#e2e8f0' : '#fef3c7'}}
-  </style></head><body>
-    <h1>IEM Invoice #${inv.number}</h1>
-    <div class="muted">Month: ${escapeHtml(inv.period)} · Issued ${escapeHtml(inv.created_at.slice(0, 10))}</div>
-    <p><strong>Bill to:</strong> ${escapeHtml(school.name)}${school.email ? `<br>${escapeHtml(school.email)}` : ''}${school.phone ? `<br>${escapeHtml(school.phone)}` : ''}</p>
-    <table><thead><tr><th>Item</th><th class="r">Amount</th></tr></thead><tbody>${rows}</tbody>
-    <tfoot><tr><td>Total</td><td class="r">${escapeHtml(formatMMK(inv.total_mmk))}</td></tr></tfoot></table>
-    <div class="stamp">${inv.status.toUpperCase()}</div>
-    <p class="muted" style="margin-top:32px">Pay by KBZPay, WavePay, bank transfer or cash. Thank you.</p>
-    <script>window.onload=function(){window.print()}</script>
-  </body></html>`);
-  w.document.close();
-}
-
-// ---------------------------------------------------------------------------
-// Login
-// ---------------------------------------------------------------------------
-const OwnerLogin: React.FC<{ onDone: () => void; notice?: string }> = ({ onDone, notice }) => {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(notice || '');
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      await ownerApi.signIn(email, password);
-      if (!(await ownerApi.isOwner())) {
-        await ownerApi.signOut();
-        setError('This login is not the platform owner.');
-        return;
-      }
-      onDone();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not sign in.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
+const Meter: React.FC<{ used: number; limit: number | null; label?: string }> = ({ used, limit, label }) => {
+  const pct = limit && limit > 0 ? Math.min(100, (used / limit) * 100) : 0;
+  const color = !limit ? 'bg-slate-300' : used > limit ? 'bg-red-500' : pct >= 90 ? 'bg-amber-500' : 'bg-emerald-500';
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-900 p-4 font-['Segoe_UI',sans-serif]">
-      <form onSubmit={submit} className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-xl">
-        <img src={logoIem} alt="IEM" className="mx-auto mb-3 h-14 w-14 object-contain" />
-        <h1 className="text-center text-xl font-bold text-slate-900">Owner console</h1>
-        <p className="mb-6 text-center text-sm text-slate-500">Only for the IEM owner.</p>
-        <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="owner-email">Email</label>
-        <input id="owner-email" type="email" required autoComplete="username" className={`${inputCls} mb-3`} value={email} onChange={(e) => setEmail(e.target.value)} />
-        <label className="mb-1 block text-sm font-medium text-slate-700" htmlFor="owner-password">Password</label>
-        <input id="owner-password" type="password" required autoComplete="current-password" className={`${inputCls} mb-4`} value={password} onChange={(e) => setPassword(e.target.value)} />
-        {error && <p role="alert" className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-        <button type="submit" disabled={busy} className={`${btnPrimary} w-full`}>{busy ? 'Signing in…' : 'Sign in'}</button>
-      </form>
-    </div>
-  );
-};
-
-// ---------------------------------------------------------------------------
-// School detail
-// ---------------------------------------------------------------------------
-type RunFn = (fn: () => Promise<SchoolDetail>, okText: string) => Promise<boolean>;
-type Msg = { ok: boolean; text: string } | null;
-
-const StatusLine: React.FC<{ msg: Msg }> = ({ msg }) =>
-  msg ? (
-    <p role="status" className={`rounded-lg px-4 py-2 text-sm ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'}`}>{msg.text}</p>
-  ) : null;
-
-const AddonToggle: React.FC<{
-  label: string; price?: number; included: boolean; checked: boolean; onChange: (v: boolean) => void;
-}> = ({ label, price, included, checked, onChange }) => (
-  <label className="flex items-center gap-2">
-    <input type="checkbox" disabled={included} checked={included || checked} onChange={(e) => onChange(e.target.checked)} />
-    {label} {included ? <em className="text-slate-500">(included)</em> : <span className="text-slate-500">{formatMMK(price)}</span>}
-  </label>
-);
-
-const AddonCount: React.FC<{ value?: number; onChange: (v: number) => void; children: React.ReactNode }> = ({ value, onChange, children }) => (
-  <label className="flex items-center gap-2">
-    <input type="number" min={0} className="w-20 rounded border border-slate-300 px-2 py-1" value={value ?? 0}
-      onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))} />
-    {children}
-  </label>
-);
-
-const AddonsBox: React.FC<{ sub: Subscription; prices: PriceList | null; setAddon: (k: keyof Subscription['addons'], v: boolean | number) => void }> = ({
-  sub, prices, setAddon,
-}) => {
-  const addons = prices?.addons;
-  const included = (key: 'parent_portal' | 'student_service') => Boolean(addons?.[key]?.included_in?.includes(sub.package));
-  const discount = Math.round((addons?.extra_students?.discount ?? 0.5) * 100);
-  return (
-    <div className="mt-4 space-y-2 rounded-xl bg-slate-50 p-3 text-sm">
-      {(['parent_portal', 'student_service'] as const).map((key) => (
-        <AddonToggle key={key} label={addons?.[key]?.label ?? key} price={addons?.[key]?.price} included={included(key)}
-          checked={Boolean(sub.addons[key])} onChange={(v) => setAddon(key, v)} />
-      ))}
-      <AddonCount value={sub.addons.extra_storage} onChange={(v) => setAddon('extra_storage', v)}>
-        × Extra Storage (50 GB, {formatMMK(addons?.extra_storage?.price)} each)
-      </AddonCount>
-      <AddonCount value={sub.addons.extra_students} onChange={(v) => setAddon('extra_students', v)}>
-        × Extra Students (blocks of {addons?.extra_students?.block ?? 50}, {discount}% off)
-      </AddonCount>
-    </div>
-  );
-};
-
-const PackageFeatures: React.FC<{ sub: Subscription; setSub: React.Dispatch<React.SetStateAction<Subscription>> }> = ({ sub, setSub }) => {
-  const plan: SchoolPlan = { package: sub.package, edition: sub.edition, addons: { ...sub.addons } };
-  const choices = extraFeatureChoices(sub.package);
-  const extras = sub.addons.extras ?? {};
-  const toggle = (f: FeatureKey, on: boolean) =>
-    setSub((s) => ({ ...s, addons: { ...s.addons, extras: { ...(s.addons.extras ?? {}), [f]: on } } }));
-  const off = ALL_FEATURES.filter((f) => !hasFeature(plan, f));
-
-  return (
-    <div className="mt-4 rounded-xl border border-slate-200 p-3 text-sm">
-      <h3 className="mb-1 font-bold text-slate-800">What this school sees</h3>
-      <p className="mb-2 text-xs text-slate-500">
-        {off.length === 0 ? 'Everything is switched on.' : `Hidden: ${off.map((f) => FEATURE_LABELS[f]).join(', ')}.`}
-      </p>
-      {choices.length > 0 && (
-        <>
-          <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Extra features for this school only (no charge)</div>
-          <div className="grid gap-1 sm:grid-cols-2">
-            {choices.map((f) => (
-              <label key={f} className="flex items-center gap-2">
-                <input type="checkbox" checked={extras[f] === true} onChange={(e) => toggle(f, e.target.checked)} />
-                {FEATURE_LABELS[f]}
-              </label>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  );
-};
-
-const SubscriptionCard: React.FC<{
-  sub: Subscription; setSub: React.Dispatch<React.SetStateAction<Subscription>>; prices: PriceList | null; busy: boolean; onSave: () => void;
-}> = ({ sub, setSub, prices, busy, onSave }) => {
-  const setAddon = (key: keyof Subscription['addons'], value: boolean | number) =>
-    setSub((s) => ({ ...s, addons: { ...s.addons, [key]: value } }));
-  const setEdition = (edition: Subscription['edition']) =>
-    setSub((s) => ({ ...s, edition, package: edition === 'ssd' ? 'tutor' : s.package }));
-
-  return (
-    <Card title="Package and add-ons">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-sm font-medium text-slate-700">Edition
-          <select className={inputCls} value={sub.edition} onChange={(e) => setEdition(e.target.value as Subscription['edition'])}>
-            <option value="cloud">Cloud (online)</option>
-            <option value="ssd">SSD (offline, Tutor only)</option>
-          </select>
-        </label>
-        <label className="text-sm font-medium text-slate-700">Package
-          <select className={inputCls} value={sub.package} disabled={sub.edition === 'ssd'}
-            onChange={(e) => setSub((s) => ({ ...s, package: e.target.value as PackageKey }))}>
-            {PACKAGE_KEYS.map((k) => <option key={k} value={k}>{PACKAGE_LABELS[k]}</option>)}
-          </select>
-        </label>
-        <label className="text-sm font-medium text-slate-700">Status
-          <select className={inputCls} value={sub.status} onChange={(e) => setSub((s) => ({ ...s, status: e.target.value as Subscription['status'] }))}>
-            <option value="trial">Trial</option>
-            <option value="active">Active</option>
-            <option value="suspended">Suspended</option>
-          </select>
-        </label>
-        <label className="text-sm font-medium text-slate-700">Paid until
-          <input type="date" className={inputCls} value={sub.paid_until ?? ''} onChange={(e) => setSub((s) => ({ ...s, paid_until: e.target.value || null }))} />
-        </label>
+    <div className="min-w-[7rem]">
+      {label && <div className="mb-0.5 text-xs text-slate-600">{label}</div>}
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+        <div className={`h-full ${color}`} style={{ width: `${limit ? Math.max(pct, 2) : 0}%` }} />
       </div>
-      {sub.edition === 'cloud' && <AddonsBox sub={sub} prices={prices} setAddon={setAddon} />}
-      <PackageFeatures sub={sub} setSub={setSub} />
-      <label className="mt-3 block text-sm font-medium text-slate-700">Notes
-        <textarea rows={2} className={inputCls} value={sub.notes ?? ''} onChange={(e) => setSub((s) => ({ ...s, notes: e.target.value }))} />
-      </label>
-      <button type="button" disabled={busy} className={`${btnPrimary} mt-3`} onClick={onSave}>
-        <Save size={16} /> Save
-      </button>
+    </div>
+  );
+};
+
+const FlagChip: React.FC<{ flag: Flag }> = ({ flag }) => (
+  <span className={`mr-1 mb-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${flag.level === 'red' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'}`}>
+    {flag.text}
+  </span>
+);
+
+const Tile: React.FC<{ icon: React.ReactNode; label: string; value: string; sub?: string; meter?: React.ReactNode }> = ({ icon, label, value, sub, meter }) => (
+  <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{icon}{label}</div>
+    <div className="mt-1 text-lg font-bold">{value}</div>
+    {sub && <div className="text-xs text-slate-500">{sub}</div>}
+    {meter && <div className="mt-2">{meter}</div>}
+  </div>
+);
+
+// ---------------------------------------------------------------------------
+// Overview tab
+// ---------------------------------------------------------------------------
+const PlatformTiles: React.FC<{ o: OpsOverview }> = ({ o }) => {
+  const students = o.schools.reduce((n, s) => n + s.students, 0);
+  const teachers = o.schools.reduce((n, s) => n + s.teachers, 0);
+  const dbLimit = (o.platform?.db_limit_mb || 0) * 1024 ** 2;
+  const stLimit = (o.platform?.storage_limit_gb || 0) * GB;
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <Tile icon={<Users size={14} />} label="Schools and people" value={`${o.schools.length} schools`} sub={`${students.toLocaleString('en-US')} students · ${teachers.toLocaleString('en-US')} teachers`} />
+      <Tile icon={<Activity size={14} />} label="Portal logins" value={`${o.health.sessions_24h ?? 0} today`} sub={`${o.health.sessions_7d ?? 0} this week · ${o.health.auth_users ?? 0} accounts`} />
+      <Tile icon={<Database size={14} />} label="Database" value={formatBytes(o.health.db_bytes)} sub={`of ${o.platform?.db_limit_mb ?? '?'} MB (${o.platform?.plan ?? '?'} plan)`}
+        meter={<Meter used={o.health.db_bytes || 0} limit={dbLimit || null} label="Database used" />} />
+      <Tile icon={<HardDrive size={14} />} label="File storage" value={formatBytes(o.storage.total_bytes)} sub={`${(o.storage.files ?? 0).toLocaleString('en-US')} files · of ${o.platform?.storage_limit_gb ?? '?'} GB`}
+        meter={<Meter used={o.storage.total_bytes || 0} limit={stLimit || null} label="Storage used" />} />
+    </div>
+  );
+};
+
+const AttentionList: React.FC<{ o: OpsOverview; onOpenSchool: (id: string) => void }> = ({ o, onOpenSchool }) => {
+  const platform = platformFlags(o);
+  const schools = o.schools.map((s) => ({ s, flags: schoolFlags(s) })).filter((x) => x.flags.length > 0);
+  if (platform.length === 0 && schools.length === 0) {
+    return <Card title="Needs attention"><p className="text-sm text-emerald-700">All good: no school is over its limits and the security checks pass.</p></Card>;
+  }
+  return (
+    <Card title="Needs attention" right={<AlertTriangle size={18} className="text-amber-500" />}>
+      {platform.length > 0 && (
+        <div className="mb-3">
+          <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Platform</div>
+          {platform.map((f) => <FlagChip key={f.text} flag={f} />)}
+        </div>
+      )}
+      <ul className="space-y-2 text-sm">
+        {schools.map(({ s, flags }) => (
+          <li key={s.id} className="flex flex-wrap items-start gap-2">
+            <button type="button" className="font-semibold text-slate-900 hover:underline" onClick={() => onOpenSchool(s.id)}>{s.name}</button>
+            <div>{flags.map((f) => <FlagChip key={f.text} flag={f} />)}</div>
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 };
 
-const ExtraLineRow: React.FC<{ line: BillLine; onChange: (l: BillLine) => void; onRemove: () => void }> = ({ line, onChange, onRemove }) => (
-  <div className="mt-2 flex items-center gap-2">
-    <input aria-label="Item" placeholder="Item" className={inputCls} value={line.label} onChange={(e) => onChange({ ...line, label: e.target.value })} />
-    <input aria-label="Amount" type="number" className={`${inputCls} w-36`} value={line.amount} onChange={(e) => onChange({ ...line, amount: Number(e.target.value) || 0 })} />
-    <button type="button" aria-label="Remove item" className="text-slate-400 hover:text-red-600" onClick={onRemove}><X size={16} /></button>
-  </div>
-);
-
-const InvoiceMaker: React.FC<{ schoolId: string; sub: Subscription; prices: PriceList | null; busy: boolean; run: RunFn }> = ({
-  schoolId, sub, prices, busy, run,
-}) => {
-  const [period, setPeriod] = useState(thisMonth);
-  const [extra, setExtra] = useState<BillLine[]>([]);
-  const training = prices?.services?.[sub.package]?.onsite_training ?? 0;
-  const add = (label: string, amount: number) => setExtra((x) => [...x, { label, amount }]);
-  const create = async () => {
-    if (await run(() => ownerApi.createInvoice(schoolId, period, extra), `Invoice for ${period} created.`)) setExtra([]);
-  };
-
+const HealthCard: React.FC<{ o: OpsOverview }> = ({ o }) => {
+  const h = o.health;
+  const buckets = Object.entries(h.private_buckets ?? {});
+  const rows: [string, string, boolean | null][] = [
+    ['Tables with row security on', h.tables_without_rls?.length ? `Missing on: ${h.tables_without_rls.join(', ')}` : 'All tables', !h.tables_without_rls?.length],
+    ['School lock (Phase 3b)', h.school_lock == null ? 'Unknown' : h.school_lock ? 'On' : 'Off', h.school_lock ?? null],
+    ['Private receipts and report cards (Phase 3d)', buckets.length ? buckets.map(([b, pub]) => `${b}: ${pub ? 'public' : 'private'}`).join(' · ') : 'Unknown', buckets.length ? buckets.every(([, pub]) => !pub) : null],
+    ['Anonymous logins (portal sessions)', `${h.anonymous_users ?? 0} total · ${h.anonymous_users_old ?? 0} older than 30 days`, (h.anonymous_users_old ?? 0) === 0],
+    ['Files not matched to a school', formatBytes(o.storage.unassigned_bytes), (o.storage.unassigned_bytes ?? 0) === 0],
+  ];
   return (
-    <div className="mt-5 border-t border-slate-200 pt-4">
-      <h3 className="mb-2 text-sm font-bold text-slate-800">Make an invoice</h3>
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="text-sm text-slate-700">Month
-          <input type="month" className={inputCls} value={period} onChange={(e) => setPeriod(e.target.value)} />
-        </label>
-        {training > 0 && <button type="button" className={btnGhost} onClick={() => add('On-site training', training)}>+ On-site training</button>}
-        <button type="button" className={btnGhost} onClick={() => add('Travel', 0)}>+ Travel</button>
-        {sub.edition === 'ssd' && (
-          <button type="button" className={btnGhost} onClick={() => add('SSD (one-time)', prices?.ssd?.once ?? 400000)}>+ SSD one-time</button>
-        )}
-        <button type="button" className={btnGhost} onClick={() => add('', 0)}><Plus size={14} /> Other item</button>
-      </div>
-      {extra.map((l, i) => (
-        <ExtraLineRow key={i} line={l}
-          onChange={(nl) => setExtra((x) => x.map((y, j) => (j === i ? nl : y)))}
-          onRemove={() => setExtra((x) => x.filter((_, j) => j !== i))} />
-      ))}
-      <button type="button" disabled={busy} className={`${btnPrimary} mt-3`} onClick={create}>
-        <FileText size={16} /> Create invoice
-      </button>
-    </div>
+    <Card title="Security and health checks">
+      <table className="w-full text-sm">
+        <tbody>
+          {rows.map(([label, value, okState]) => (
+            <tr key={label} className="border-t border-slate-100">
+              <td className="py-2 pr-2">{okState == null ? '⚪' : okState ? '✅' : '⚠️'}</td>
+              <td className="py-2 pr-3 font-medium">{label}</td>
+              <td className="py-2 text-slate-600">{value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Card>
   );
 };
 
-const BillCard: React.FC<{ quote: SchoolRow['quote']; children: React.ReactNode }> = ({ quote, children }) => (
-  <Card title="Monthly bill now" right={<span className="text-sm text-slate-500">{quote.students} students · {quote.tier}</span>}>
-    <table className="w-full text-sm">
-      <tbody>
-        {quote.lines.map((l, i) => (
-          <tr key={i} className="border-b border-slate-100"><td className="py-2">{l.label}</td><td className="py-2 text-right">{formatMMK(l.amount)}</td></tr>
-        ))}
-      </tbody>
-      <tfoot><tr><td className="pt-3 font-bold">Total per month</td><td className="pt-3 text-right text-lg font-bold">{formatMMK(quote.total)}</td></tr></tfoot>
-    </table>
-    <p className="mt-2 text-xs text-slate-500">Uses the saved package. Press Save first after changing it. Students are counted live.</p>
-    {children}
-  </Card>
-);
-
-const INVOICE_STATUS_CLS: Record<Invoice['status'], string> = {
-  paid: 'bg-emerald-100 text-emerald-800',
-  void: 'bg-slate-200 text-slate-600',
-  unpaid: 'bg-amber-100 text-amber-800',
-};
-
-const InvoiceRow: React.FC<{ inv: Invoice; school: SchoolRow; onPay: (id: string) => void; onVoid: (inv: Invoice) => void }> = ({
-  inv, school, onPay, onVoid,
-}) => (
-  <tr className="border-t border-slate-100">
-    <td className="py-2">{inv.number}</td>
-    <td>{inv.period}</td>
-    <td className="text-right">{formatMMK(inv.total_mmk)}</td>
-    <td className="pl-4"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${INVOICE_STATUS_CLS[inv.status]}`}>{inv.status}</span></td>
-    <td className="space-x-2 whitespace-nowrap text-right">
-      <button type="button" aria-label={`Print invoice ${inv.number}`} className="text-slate-500 hover:text-slate-900" onClick={() => printInvoice(inv, school)}><Printer size={16} /></button>
-      {inv.status === 'unpaid' && (
-        <>
-          <button type="button" className="text-xs font-semibold text-emerald-700 hover:underline" onClick={() => onPay(inv.id)}>Record payment</button>
-          <button type="button" className="text-xs font-semibold text-slate-500 hover:text-red-600" onClick={() => onVoid(inv)}>Void</button>
-        </>
-      )}
-    </td>
-  </tr>
-);
-
-const InvoicesCard: React.FC<{ invoices: Invoice[]; school: SchoolRow; onPay: (id: string) => void; onVoid: (inv: Invoice) => void }> = ({
-  invoices, school, onPay, onVoid,
-}) => (
-  <Card title="Invoices">
-    {invoices.length === 0 ? <p className="text-sm text-slate-500">No invoices yet.</p> : (
+const SizeTable: React.FC<{ title: string; rows: { name: string; bytes: number; extra: string }[] }> = ({ title, rows }) => (
+  <Card title={title}>
+    {rows.length === 0 ? <p className="text-sm text-slate-500">Nothing to show.</p> : (
       <table className="w-full text-sm">
-        <thead><tr className="text-left text-slate-500"><th className="py-1">#</th><th>Month</th><th className="text-right">Total</th><th className="pl-4">Status</th><th /></tr></thead>
-        <tbody>{invoices.map((inv) => <InvoiceRow key={inv.id} inv={inv} school={school} onPay={onPay} onVoid={onVoid} />)}</tbody>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.name} className="border-t border-slate-100">
+              <td className="py-1.5 font-medium">{r.name}</td>
+              <td className="py-1.5 text-right">{formatBytes(r.bytes)}</td>
+              <td className="py-1.5 pl-3 text-right text-slate-500">{r.extra}</td>
+            </tr>
+          ))}
+        </tbody>
       </table>
     )}
   </Card>
 );
 
-const PastPayments: React.FC<{ payments: Payment[] }> = ({ payments }) =>
-  payments.length === 0 ? null : (
-    <div className="mt-5 border-t border-slate-200 pt-3">
-      <h3 className="mb-2 text-sm font-bold text-slate-800">Past payments</h3>
-      <ul className="space-y-1 text-sm">
-        {payments.map((p) => (
-          <li key={p.id} className="flex justify-between gap-2">
-            <span>{p.paid_on} · {METHOD_LABELS[p.method]}{p.months ? ` · +${p.months} mo` : ''}{p.note ? ` · ${p.note}` : ''}</span>
-            <span className="font-semibold">{formatMMK(p.amount_mmk)}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-
-type PayPick = { invoiceId: string; amount: string };
-
-const PaymentCard: React.FC<{
-  schoolId: string; unpaid: Invoice[]; payments: Payment[]; pick: PayPick; setPick: (p: PayPick) => void; busy: boolean; run: RunFn;
-}> = ({ schoolId, unpaid, payments, pick, setPick, busy, run }) => {
-  const [method, setMethod] = useState<PayMethod>('kbzpay');
-  const [paidOn, setPaidOn] = useState(today);
-  const [months, setMonths] = useState(1);
-  const [note, setNote] = useState('');
-
-  const choose = (invoiceId: string) => {
-    const inv = unpaid.find((i) => i.id === invoiceId);
-    setPick({ invoiceId, amount: inv ? String(inv.total_mmk) : pick.amount });
+const PlanSettings: React.FC<{ platform: PlatformLimits; onSaved: () => void }> = ({ platform, onSaved }) => {
+  const [draft, setDraft] = useState<PlatformLimits>(platform);
+  const [msg, setMsg] = useState('');
+  const presets: Record<string, PlatformLimits> = {
+    free: { plan: 'free', db_limit_mb: 500, storage_limit_gb: 1 },
+    pro: { plan: 'pro', db_limit_mb: 8192, storage_limit_gb: 100 },
   };
-  const record = async () => {
-    const ok = await run(() => ownerApi.recordPayment(schoolId, {
-      invoiceId: pick.invoiceId || null, amount: Number(pick.amount) || 0, method, paidOn, months, note,
-    }), 'Payment recorded. Paid-until moved forward.');
-    if (ok) { setPick({ invoiceId: '', amount: '' }); setNote(''); setMonths(1); }
+  const save = async () => {
+    try {
+      await opsApi.savePlatform(draft);
+      setMsg('Saved.');
+      onSaved();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Could not save.');
+    }
   };
-
   return (
-    <Card title="Record a payment">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-sm font-medium text-slate-700 sm:col-span-2">For invoice
-          <select className={inputCls} value={pick.invoiceId} onChange={(e) => choose(e.target.value)}>
-            <option value="">No invoice</option>
-            {unpaid.map((i) => <option key={i.id} value={i.id}>#{i.number} · {i.period} · {formatMMK(i.total_mmk)}</option>)}
+    <Card title="Your Supabase plan">
+      <p className="mb-3 text-xs text-slate-500">Used to warn you before the database or file storage gets full. Check your plan in Supabase under Organization → Billing.</p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="text-sm font-medium text-slate-700">Plan
+          <select className={inputCls} value={draft.plan} onChange={(e) => setDraft(presets[e.target.value] ?? { ...draft, plan: e.target.value })}>
+            <option value="free">Free</option>
+            <option value="pro">Pro</option>
+            <option value="custom">Other / custom</option>
           </select>
         </label>
-        <label className="text-sm font-medium text-slate-700">Amount (MMK)
-          <input type="number" min={0} className={inputCls} value={pick.amount} onChange={(e) => setPick({ ...pick, amount: e.target.value })} />
+        <label className="text-sm font-medium text-slate-700">Database limit (MB)
+          <input type="number" min={1} className={inputCls} value={draft.db_limit_mb} onChange={(e) => setDraft({ ...draft, db_limit_mb: Number(e.target.value) || 1 })} />
         </label>
-        <label className="text-sm font-medium text-slate-700">Method
-          <select className={inputCls} value={method} onChange={(e) => setMethod(e.target.value as PayMethod)}>
-            {(Object.keys(METHOD_LABELS) as PayMethod[]).map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
-          </select>
-        </label>
-        <label className="text-sm font-medium text-slate-700">Paid on
-          <input type="date" className={inputCls} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
-        </label>
-        <label className="text-sm font-medium text-slate-700">Add months to paid-until
-          <input type="number" min={0} max={24} className={inputCls} value={months} onChange={(e) => setMonths(Math.min(24, Math.max(0, Number(e.target.value) || 0)))} />
-        </label>
-        <label className="text-sm font-medium text-slate-700 sm:col-span-2">Note
-          <input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. transaction number" />
+        <label className="text-sm font-medium text-slate-700">File storage limit (GB)
+          <input type="number" min={1} className={inputCls} value={draft.storage_limit_gb} onChange={(e) => setDraft({ ...draft, storage_limit_gb: Number(e.target.value) || 1 })} />
         </label>
       </div>
-      <button type="button" disabled={busy || pick.amount === ''} className={`${btnPrimary} mt-3`} onClick={record}>
-        <CircleDollarSign size={16} /> Record payment
-      </button>
-      <PastPayments payments={payments} />
+      <div className="mt-3 flex items-center gap-3">
+        <button type="button" className={btnPrimary} onClick={save}><Save size={16} /> Save</button>
+        {msg && <span role="status" className="text-sm text-slate-600">{msg}</span>}
+      </div>
     </Card>
   );
 };
 
-const useSchoolDetail = (school: SchoolRow, onChanged: () => void) => {
-  const [detail, setDetail] = useState<SchoolDetail | null>(null);
-  const [sub, setSub] = useState<Subscription>(school.subscription);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<Msg>(null);
-
-  const apply = useCallback((d: SchoolDetail) => { setDetail(d); setSub(d.subscription); }, []);
-
-  useEffect(() => {
-    ownerApi.detail(school.id).then(apply).catch((e) => setMsg({ ok: false, text: e.message }));
-  }, [school.id, apply]);
-
-  const run: RunFn = async (fn, okText) => {
-    setBusy(true);
-    setMsg(null);
-    try {
-      apply(await fn());
-      setMsg({ ok: true, text: okText });
-      onChanged();
-      return true;
-    } catch (e) {
-      setMsg({ ok: false, text: e instanceof Error ? e.message : 'Something went wrong.' });
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return { detail, sub, setSub, busy, msg, run };
-};
-
-const SchoolPage: React.FC<{ school: SchoolRow; prices: PriceList | null; onBack: () => void; onChanged: () => void }> = ({
-  school, prices, onBack, onChanged,
-}) => {
-  const { detail, sub, setSub, busy, msg, run } = useSchoolDetail(school, onChanged);
-  const [pick, setPick] = useState<PayPick>({ invoiceId: '', amount: '' });
-  const invoices = detail?.invoices ?? [];
-  const unpaid = invoices.filter((i) => i.status === 'unpaid');
-
-  const payFor = (id: string) => {
-    const inv = unpaid.find((i) => i.id === id);
-    setPick({ invoiceId: id, amount: inv ? String(inv.total_mmk) : '' });
-  };
-  const voidInvoice = (inv: Invoice) => {
-    if (window.confirm(`Void invoice #${inv.number}?`)) run(() => ownerApi.voidInvoice(inv.id), 'Invoice voided.');
-  };
-
+const OverviewTab: React.FC<{ o: OpsOverview; onOpenSchool: (id: string) => void; reload: () => void }> = ({ o, onOpenSchool, reload }) => {
+  const buckets = Object.entries(o.storage.by_bucket ?? {})
+    .map(([name, v]) => ({ name, bytes: v.bytes, extra: `${v.files} file${v.files === 1 ? "" : "s"}` }))
+    .sort((a, b) => b.bytes - a.bytes);
+  const tables = (o.health.biggest_tables ?? []).map((t) => ({ name: t.name, bytes: t.bytes, extra: `${t.rows.toLocaleString('en-US')} rows` }));
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={onBack} className={btnGhost}><ArrowLeft size={16} /> All schools</button>
-        <h1 className="text-2xl font-bold text-slate-900">{school.name}</h1>
-        {detail && <StateBadge state={detail.state} />}
-      </div>
-      <StatusLine msg={msg} />
+      <PlatformTiles o={o} />
+      <AttentionList o={o} onOpenSchool={onOpenSchool} />
+      <HealthCard o={o} />
       <div className="grid gap-5 lg:grid-cols-2">
-        <SubscriptionCard sub={sub} setSub={setSub} prices={prices} busy={busy}
-          onSave={() => run(() => ownerApi.saveSubscription(school.id, sub), 'Saved.')} />
-        <BillCard quote={detail?.quote ?? school.quote}>
-          <InvoiceMaker schoolId={school.id} sub={sub} prices={prices} busy={busy} run={run} />
-        </BillCard>
+        <SizeTable title="File storage by bucket" rows={buckets} />
+        <SizeTable title="Biggest database tables" rows={tables} />
       </div>
-      <div className="grid gap-5 lg:grid-cols-2">
-        <InvoicesCard invoices={invoices} school={school} onPay={payFor} onVoid={voidInvoice} />
-        <PaymentCard schoolId={school.id} unpaid={unpaid} payments={detail?.payments ?? []} pick={pick} setPick={setPick} busy={busy} run={run} />
-      </div>
+      <PlanSettings key={JSON.stringify(o.platform)} platform={o.platform} onSaved={reload} />
+      <p className="text-xs text-slate-500">Updated {timeAgo(o.generated_at)}. Storage per school is an estimate: files are matched by uploader or folder name.</p>
     </div>
   );
 };
 
 // ---------------------------------------------------------------------------
-// Price list
+// Schools tab
 // ---------------------------------------------------------------------------
-const PriceListPage: React.FC<{ prices: PriceList; onSaved: (p: PriceList) => void }> = ({ prices, onSaved }) => {
-  const [draft, setDraft] = useState<PriceList>(() => structuredClone(prices));
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-
-  const edit = (fn: (p: PriceList) => void) => setDraft((d) => { const c = structuredClone(d); fn(c); return c; });
-  const num = (v: string) => Math.max(0, Number(v) || 0);
-  const tierMaxes = draft.packages.full_school.tiers.map((t) => t.max);
-
-  const save = async () => {
-    setBusy(true);
-    setMsg(null);
-    try {
-      onSaved(await ownerApi.savePriceList(draft));
-      setMsg({ ok: true, text: 'Price list saved. New bills use these prices.' });
-    } catch (e) {
-      setMsg({ ok: false, text: e instanceof Error ? e.message : 'Could not save.' });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const cell = 'w-28 rounded border border-slate-300 px-2 py-1 text-right text-sm';
-
-  return (
-    <div className="space-y-5">
-      {msg && <p role="status" className={`rounded-lg px-4 py-2 text-sm ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'}`}>{msg.text}</p>}
-      <Card title="Monthly package prices (MMK)">
-        <div className="overflow-x-auto">
-          <table className="text-sm">
-            <thead><tr className="text-left text-slate-500"><th className="pr-3">Package</th>{tierMaxes.map((m) => <th key={m} className="px-1">Up to {m}</th>)}<th className="px-1">Above, per student</th></tr></thead>
-            <tbody>
-              {PACKAGE_KEYS.map((k) => (
-                <tr key={k}>
-                  <td className="py-1 pr-3 font-medium">{PACKAGE_LABELS[k]}</td>
-                  {draft.packages[k].tiers.map((t, i) => (
-                    <td key={i} className="px-1"><input aria-label={`${PACKAGE_LABELS[k]} up to ${t.max}`} type="number" className={cell} value={t.price}
-                      onChange={(e) => edit((p) => { p.packages[k].tiers[i].price = num(e.target.value); })} /></td>
-                  ))}
-                  <td className="px-1"><input aria-label={`${PACKAGE_LABELS[k]} above rate`} type="number" className={cell} value={draft.packages[k].above_rate}
-                    onChange={(e) => edit((p) => { p.packages[k].above_rate = num(e.target.value); })} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Card title="Add-ons (per month)">
-          <div className="space-y-2 text-sm">
-            {(['parent_portal', 'student_service', 'extra_storage'] as const).map((k) => (
-              <label key={k} className="flex items-center justify-between gap-3">{draft.addons[k].label}
-                <input type="number" className={cell} value={draft.addons[k].price} onChange={(e) => edit((p) => { p.addons[k].price = num(e.target.value); })} />
-              </label>
-            ))}
-            <label className="flex items-center justify-between gap-3">Extra Students: block size
-              <input type="number" className={cell} value={draft.addons.extra_students.block} onChange={(e) => edit((p) => { p.addons.extra_students.block = Math.max(1, num(e.target.value)); })} />
-            </label>
-            <label className="flex items-center justify-between gap-3">Extra Students: discount %
-              <input type="number" min={0} max={100} className={cell} value={Math.round(draft.addons.extra_students.discount * 100)}
-                onChange={(e) => edit((p) => { p.addons.extra_students.discount = Math.min(100, num(e.target.value)) / 100; })} />
-            </label>
-          </div>
-        </Card>
-        <Card title="SSD, training and grace">
-          <div className="space-y-2 text-sm">
-            <label className="flex items-center justify-between gap-3">SSD one-time price
-              <input type="number" className={cell} value={draft.ssd.once} onChange={(e) => edit((p) => { p.ssd.once = num(e.target.value); })} />
-            </label>
-            <label className="flex items-center justify-between gap-3">SSD per student per month
-              <input type="number" className={cell} value={draft.ssd.per_student} onChange={(e) => edit((p) => { p.ssd.per_student = num(e.target.value); })} />
-            </label>
-            {PACKAGE_KEYS.map((k) => (
-              <label key={k} className="flex items-center justify-between gap-3">On-site training: {PACKAGE_LABELS[k]}
-                <input type="number" className={cell} value={draft.services[k].onsite_training} onChange={(e) => edit((p) => { p.services[k].onsite_training = num(e.target.value); })} />
-              </label>
-            ))}
-            <label className="flex items-center justify-between gap-3">Grace days after paid-until
-              <input type="number" className={cell} value={draft.grace_days} onChange={(e) => edit((p) => { p.grace_days = num(e.target.value); })} />
-            </label>
-          </div>
-        </Card>
-      </div>
-      <button type="button" disabled={busy} className={btnPrimary} onClick={save}><Save size={16} /> Save price list</button>
-    </div>
-  );
-};
-
-// ---------------------------------------------------------------------------
-// Console shell
-// ---------------------------------------------------------------------------
-const SummaryTiles: React.FC<{ schools: SchoolRow[] }> = ({ schools }) => {
-  const monthly = schools.filter((s) => s.state !== 'suspended').reduce((n, s) => n + (s.quote?.total || 0), 0);
-  const students = schools.reduce((n, s) => n + (s.quote?.students || 0), 0);
-  const attention = schools.filter((s) => s.state === 'grace' || s.state === 'overdue').length;
-  const unpaid = schools.reduce((n, s) => n + (s.unpaid_invoices || 0), 0);
-  const tiles: [string, string][] = [
-    ['Schools', String(schools.length)],
-    ['Students', students.toLocaleString('en-US')],
-    ['Expected per month', formatMMK(monthly)],
-    ['Need attention', `${attention} overdue/grace · ${unpaid} unpaid bills`],
-  ];
-  return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      {tiles.map(([label, value]) => (
-        <div key={label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</div>
-          <div className="mt-1 text-lg font-bold">{value}</div>
-        </div>
-      ))}
-    </div>
-  );
-};
-
-const SchoolListRow: React.FC<{ s: SchoolRow; onOpen: (id: string) => void }> = ({ s, onOpen }) => (
-  <tr className="cursor-pointer border-t border-slate-100 hover:bg-emerald-50/50" onClick={() => onOpen(s.id)}>
-    <td className="py-2.5">
-      <button type="button" className="text-left font-semibold text-slate-900 hover:underline" onClick={(e) => { e.stopPropagation(); onOpen(s.id); }}>{s.name}</button>
-      <div className="text-xs text-slate-500">{s.email || s.slug || ''}</div>
-    </td>
-    <td>
-      {PACKAGE_LABELS[s.subscription.package]}{s.subscription.edition === 'ssd' ? ' (SSD)' : ''}
-      {!s.subscription.saved && <div className="text-xs text-slate-400">default</div>}
-    </td>
-    <td className="text-right">{s.quote.students}</td>
-    <td className="text-right">{formatMMK(s.quote.total)}</td>
-    <td className="pl-6">{s.subscription.paid_until ?? '—'}</td>
-    <td><StateBadge state={s.state} />{s.unpaid_invoices > 0 && <span className="ml-1 text-xs text-amber-700">{s.unpaid_invoices} unpaid</span>}</td>
-  </tr>
-);
-
-const SchoolsList: React.FC<{ schools: SchoolRow[]; loading: boolean; onOpen: (id: string) => void }> = ({ schools, loading, onOpen }) => {
-  const [query, setQuery] = useState('');
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return q ? schools.filter((s) => `${s.name} ${s.slug ?? ''} ${s.email ?? ''}`.toLowerCase().includes(q)) : schools;
-  }, [schools, query]);
-
+const SchoolRowView: React.FC<{ s: OpsSchool; open: boolean; onToggle: () => void }> = ({ s, open, onToggle }) => {
+  const flags = schoolFlags(s);
   return (
     <>
-      <SummaryTiles schools={schools} />
-      <Card title="All schools" right={
-        <div className="relative">
-          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input aria-label="Search schools" placeholder="Search" className={`${inputCls} pl-8`} value={query} onChange={(e) => setQuery(e.target.value)} />
-        </div>
-      }>
-        {loading && schools.length === 0 ? <p className="text-sm text-slate-500">Loading…</p> : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-slate-500">
-                  <th className="py-2">School</th><th>Package</th><th className="text-right">Students</th><th className="text-right">Bill / month</th><th className="pl-6">Paid until</th><th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((s) => <SchoolListRow key={s.id} s={s} onOpen={onOpen} />)}
-                {shown.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-slate-500">No schools found.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
-      <p className="text-xs text-slate-500">New schools still sign up from the main page as today. They appear here as Full School until you choose their package.</p>
+      <tr className={`cursor-pointer border-t border-slate-100 align-top hover:bg-emerald-50/50 ${open ? 'bg-emerald-50/40' : ''}`} onClick={onToggle}>
+        <td className="py-2.5 pr-2">
+          <button type="button" className="text-left font-semibold text-slate-900 hover:underline" onClick={(e) => { e.stopPropagation(); onToggle(); }}>{s.name}</button>
+          <div className="text-xs text-slate-500">{PACKAGE_LABELS[s.package] ?? s.package}{s.edition === 'ssd' ? ' (SSD)' : ''}</div>
+        </td>
+        <td className="py-2.5 pr-3">
+          <div className="text-sm">{s.students}{s.student_limit != null ? ` / ${s.student_limit}` : ''}</div>
+          <Meter used={s.students} limit={s.student_limit} label={s.student_limit == null ? 'No paid limit yet' : undefined} />
+        </td>
+        <td className="py-2.5 pr-3">
+          <div className="text-sm">{formatBytes(s.storage_bytes)} / {s.storage_limit_gb} GB</div>
+          <Meter used={s.storage_bytes} limit={s.storage_limit_gb * GB || null} />
+        </td>
+        <td className="py-2.5 pr-3 text-sm">{s.teachers} · {s.parents} · {s.staff}</td>
+        <td className="py-2.5 pr-3 text-sm">{timeAgo(s.last_activity)}</td>
+        <td className="py-2.5">{flags.length ? flags.map((f) => <FlagChip key={f.text} flag={f} />) : <span className="text-xs text-emerald-700">OK</span>}</td>
+      </tr>
+      {open && (
+        <tr className="bg-emerald-50/40">
+          <td colSpan={6} className="px-2 pb-4">
+            <SchoolDetail s={s} />
+          </td>
+        </tr>
+      )}
     </>
   );
 };
 
-const useOwnerData = () => {
-  const [schools, setSchools] = useState<SchoolRow[]>([]);
-  const [prices, setPrices] = useState<PriceList | null>(null);
+const SchoolDetail: React.FC<{ s: OpsSchool }> = ({ s }) => {
+  const items: [string, string][] = [
+    ['Students', String(s.students)],
+    ['Paid student limit', s.student_limit == null ? 'No bill yet / unlimited tier' : String(s.student_limit)],
+    ['Teachers', String(s.teachers)],
+    ['Parents (distinct emails)', String(s.parents)],
+    ['Student-service staff', String(s.staff)],
+    ['Classes', String(s.classes)],
+    ['Messages (30 days)', String(s.messages_30d)],
+    ['Attendance records (30 days)', String(s.attendance_30d)],
+    ['Homework set (30 days)', String(s.homework_30d)],
+    ['Files', `${s.storage_files} (${formatBytes(s.storage_bytes)})`],
+    ['Storage allowed', `${s.storage_limit_gb} GB`],
+    ['Last activity', timeAgo(s.last_activity)],
+    ['Paid until', s.paid_until ?? '—'],
+    ['Joined', s.created_at ? s.created_at.slice(0, 10) : '—'],
+    ['Contact', s.email ?? '—'],
+  ];
+  return (
+    <div className="grid gap-x-6 gap-y-1 rounded-xl bg-white p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+      {items.map(([k, v]) => (
+        <div key={k} className="flex justify-between gap-2 border-b border-slate-100 py-1">
+          <span className="text-slate-500">{k}</span><span className="font-medium">{v}</span>
+        </div>
+      ))}
+      <a href="/finance" className="mt-2 text-sm font-semibold text-emerald-700 hover:underline">Change package or bill in the Finance console →</a>
+    </div>
+  );
+};
+
+const SchoolsTab: React.FC<{ schools: OpsSchool[]; openId: string | null; setOpenId: (id: string | null) => void }> = ({ schools, openId, setOpenId }) => {
+  const [query, setQuery] = useState('');
+  const [onlyProblems, setOnlyProblems] = useState(false);
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return schools
+      .filter((s) => !q || `${s.name} ${s.email ?? ''}`.toLowerCase().includes(q))
+      .filter((s) => !onlyProblems || schoolFlags(s).length > 0);
+  }, [schools, query, onlyProblems]);
+
+  return (
+    <Card title="Usage by school" right={
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-1.5 text-sm text-slate-700">
+          <input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} /> Only problems
+        </label>
+        <div className="relative">
+          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input aria-label="Search schools" placeholder="Search" className={`${inputCls} pl-8`} value={query} onChange={(e) => setQuery(e.target.value)} />
+        </div>
+      </div>
+    }>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left">
+          <thead>
+            <tr className="text-xs uppercase tracking-wide text-slate-500">
+              <th className="py-2">School</th><th>Students / paid</th><th>Storage / allowed</th><th>Teachers · parents · staff</th><th>Last active</th><th>Flags</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((s) => <SchoolRowView key={s.id} s={s} open={openId === s.id} onToggle={() => setOpenId(openId === s.id ? null : s.id)} />)}
+            {shown.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-sm text-slate-500">No schools found.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-3 text-xs text-slate-500">Paid limit = the tier on the school's latest bill plus Extra Students. Storage allowed = the package's included storage plus Extra Storage (set both in the Finance console).</p>
+    </Card>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Team tab
+// ---------------------------------------------------------------------------
+const TeamTab: React.FC = () => {
+  const [team, setTeam] = useState<TeamMember[] | null>(null);
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<'finance' | 'owner'>('finance');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const run = useCallback(async (fn: () => Promise<TeamMember[]>, okText?: string) => {
+    try {
+      setTeam(await fn());
+      setMsg(okText ? { ok: true, text: okText } : null);
+      return true;
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : 'Something went wrong.' });
+      return false;
+    }
+  }, []);
+
+  useEffect(() => { run(opsApi.teamList); }, [run]);
+
+  const add = async () => {
+    if (await run(() => opsApi.teamAdd(email, role), `${email} added as ${role}.`)) setEmail('');
+  };
+
+  return (
+    <div className="space-y-5">
+      {msg && <p role="status" className={`rounded-lg px-4 py-2 text-sm ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'}`}>{msg.text}</p>}
+      <Card title="Who can use the consoles">
+        {!team ? <p className="text-sm text-slate-500">Loading…</p> : (
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-slate-500"><th className="py-1">Login</th><th>Access</th><th>Last sign-in</th><th /></tr></thead>
+            <tbody>
+              {team.map((m) => (
+                <tr key={m.user_id} className="border-t border-slate-100">
+                  <td className="py-2">{m.email ?? m.user_id}{m.is_me && <span className="ml-1 text-xs text-slate-500">(you)</span>}</td>
+                  <td>{m.role === 'owner' ? 'Owner: both consoles' : 'Finance console only'}</td>
+                  <td>{timeAgo(m.last_sign_in_at)}</td>
+                  <td className="text-right">
+                    {!m.is_me && (
+                      <button type="button" aria-label={`Remove ${m.email ?? 'login'}`} className="text-slate-400 hover:text-red-600"
+                        onClick={() => { if (window.confirm(`Remove ${m.email ?? 'this login'} from the consoles?`)) run(() => opsApi.teamRemove(m.user_id), 'Removed.'); }}>
+                        <Trash2 size={16} />
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+      <Card title="Add a person">
+        <ol className="mb-3 list-decimal space-y-1 pl-5 text-sm text-slate-600">
+          <li>In Supabase, go to Authentication → Users → Add user → Create new user, and tick Auto Confirm User.</li>
+          <li>Type that email here, choose the access, and click Add.</li>
+        </ol>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="text-sm font-medium text-slate-700">Email
+            <input type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} />
+          </label>
+          <label className="text-sm font-medium text-slate-700">Access
+            <select className={inputCls} value={role} onChange={(e) => setRole(e.target.value as 'finance' | 'owner')}>
+              <option value="finance">Finance console only</option>
+              <option value="owner">Owner: both consoles</option>
+            </select>
+          </label>
+          <button type="button" className={btnPrimary} disabled={!email.trim()} onClick={add}><UserPlus size={16} /> Add</button>
+        </div>
+      </Card>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------
+const useOpsData = () => {
+  const [data, setData] = useState<OpsOverview | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [rows, list] = await Promise.all([ownerApi.overview(), ownerApi.getPriceList()]);
-      setSchools(rows || []);
-      setPrices(list);
+      setData(await opsApi.overview());
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load.');
     } finally {
       setLoading(false);
     }
   }, []);
-
-  return { schools, prices, setPrices, error, loading, load };
+  return { data, error, loading, load };
 };
 
-const useOwnerSession = (onReady: () => void) => {
-  const [phase, setPhase] = useState<'checking' | 'login' | 'ready'>('checking');
-  const [notice, setNotice] = useState('');
-  const [email, setEmail] = useState<string | null>(null);
-
-  const start = useCallback(async () => {
-    const who = await ownerApi.currentEmail();
-    if (who && (await ownerApi.isOwner())) {
-      setEmail(who);
-      setNotice('');
-      setPhase('ready');
-      onReady();
-      return;
-    }
-    if (who) setNotice('You are signed in with a login that is not the platform owner. Sign in with the owner login.');
-    setPhase('login');
-  }, [onReady]);
-
-  useEffect(() => { document.title = 'IEM Owner console'; start(); }, [start]);
-
-  const signOut = async () => { await ownerApi.signOut(); setEmail(null); setPhase('login'); };
-  return { phase, notice, email, start, signOut };
-};
-
-const ConsoleHeader: React.FC<{
-  email: string | null; tab: 'schools' | 'prices'; setTab: (t: 'schools' | 'prices') => void; loading: boolean; onRefresh: () => void; onSignOut: () => void;
-}> = ({ email, tab, setTab, loading, onRefresh, onSignOut }) => (
-  <header className="sticky top-0 z-10 border-b border-slate-200 bg-white">
-    <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3">
-      <img src={logoIem} alt="" className="h-9 w-9 object-contain" />
-      <div className="mr-auto">
-        <div className="flex items-center gap-1.5 font-bold"><ShieldCheck size={16} className="text-emerald-600" /> IEM Owner console</div>
-        <div className="text-xs text-slate-500">{email}</div>
+const Header: React.FC<{ email: string | null; tab: Tab; setTab: (t: Tab) => void; loading: boolean; onRefresh: () => void; onSignOut: () => void }> = ({
+  email, tab, setTab, loading, onRefresh, onSignOut,
+}) => {
+  const tabs: [Tab, string, React.ReactNode][] = [
+    ['overview', 'Overview', <Activity key="o" size={16} />],
+    ['schools', 'Schools', <Users key="s" size={16} />],
+    ['team', 'Team', <ShieldCheck key="t" size={16} />],
+  ];
+  return (
+    <header className="sticky top-0 z-10 border-b border-slate-200 bg-white">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3">
+        <img src={logoIem} alt="" className="h-9 w-9 object-contain" />
+        <div className="mr-auto">
+          <div className="flex items-center gap-1.5 font-bold"><ShieldCheck size={16} className="text-emerald-600" /> IEM Owner console</div>
+          <div className="text-xs text-slate-500">{email}</div>
+        </div>
+        <nav className="flex gap-1 rounded-lg bg-slate-100 p-1">
+          {tabs.map(([key, label, icon]) => (
+            <button key={key} type="button" onClick={() => setTab(key)} className={`${btn} ${tab === key ? 'bg-white shadow-sm' : 'text-slate-600'}`}>{icon} {label}</button>
+          ))}
+        </nav>
+        <a href="/finance" className={btnGhost}><CircleDollarSign size={16} /> Finance console</a>
+        <button type="button" className={btnGhost} onClick={onRefresh} disabled={loading} aria-label="Refresh"><RefreshCw size={16} className={loading ? 'animate-spin' : ''} /></button>
+        <button type="button" className={btnGhost} onClick={onSignOut}><LogOut size={16} /> Sign out</button>
       </div>
-      <nav className="flex gap-1 rounded-lg bg-slate-100 p-1">
-        <button type="button" onClick={() => setTab('schools')} className={`${btn} ${tab === 'schools' ? 'bg-white shadow-sm' : 'text-slate-600'}`}><Building2 size={16} /> Schools</button>
-        <button type="button" onClick={() => setTab('prices')} className={`${btn} ${tab === 'prices' ? 'bg-white shadow-sm' : 'text-slate-600'}`}><Tags size={16} /> Price list</button>
-      </nav>
-      <button type="button" className={btnGhost} onClick={onRefresh} disabled={loading} aria-label="Refresh"><RefreshCw size={16} className={loading ? 'animate-spin' : ''} /></button>
-      <button type="button" className={btnGhost} onClick={onSignOut}><LogOut size={16} /> Sign out</button>
-    </div>
-  </header>
-);
+    </header>
+  );
+};
 
 const OwnerConsole: React.FC = () => {
-  const data = useOwnerData();
-  const session = useOwnerSession(data.load);
-  const [tab, setTab] = useState<'schools' | 'prices'>('schools');
+  const ops = useOpsData();
+  const session = useConsoleSession(OWNER_CONSOLE, ops.load);
+  const [tab, setTab] = useState<Tab>('overview');
   const [openId, setOpenId] = useState<string | null>(null);
 
-  if (session.phase === 'checking') return <div className="flex min-h-screen items-center justify-center bg-slate-900 text-slate-300">Loading…</div>;
-  if (session.phase === 'login') return <OwnerLogin notice={session.notice} onDone={session.start} />;
+  if (session.phase === 'checking') return <ConsoleLoading />;
+  if (session.phase === 'login') return <ConsoleLogin kind={OWNER_CONSOLE} notice={session.notice} onDone={session.start} />;
 
-  const open = tab === 'schools' ? data.schools.find((s) => s.id === openId) ?? null : null;
-  const chooseTab = (t: 'schools' | 'prices') => { setTab(t); setOpenId(null); };
+  const openSchool = (id: string) => { setOpenId(id); setTab('schools'); };
 
   return (
     <div className="min-h-screen bg-slate-100 font-['Segoe_UI',sans-serif] text-slate-900">
-      <ConsoleHeader email={session.email} tab={tab} setTab={chooseTab} loading={data.loading} onRefresh={data.load} onSignOut={session.signOut} />
+      <Header email={session.email} tab={tab} setTab={setTab} loading={ops.loading} onRefresh={ops.load} onSignOut={session.signOut} />
       <main className="mx-auto max-w-7xl space-y-5 px-4 py-6">
-        {data.error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{data.error}</p>}
-        {tab === 'prices' && data.prices && <PriceListPage prices={data.prices} onSaved={(p) => { data.setPrices(p); data.load(); }} />}
-        {open && <SchoolPage key={open.id} school={open} prices={data.prices} onBack={() => setOpenId(null)} onChanged={data.load} />}
-        {tab === 'schools' && !open && <SchoolsList schools={data.schools} loading={data.loading} onOpen={setOpenId} />}
+        {ops.error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{ops.error}</p>}
+        {!ops.data && !ops.error && tab !== 'team' && <p className="text-sm text-slate-500">Loading…</p>}
+        {tab === 'overview' && ops.data && <OverviewTab o={ops.data} onOpenSchool={openSchool} reload={ops.load} />}
+        {tab === 'schools' && ops.data && <SchoolsTab schools={ops.data.schools} openId={openId} setOpenId={setOpenId} />}
+        {tab === 'team' && <TeamTab />}
       </main>
     </div>
   );

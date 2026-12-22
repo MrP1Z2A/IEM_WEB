@@ -11,7 +11,7 @@
   status = 200
   force = true
 
-# Owner console page (served by the same app).
+# Owner and Finance console pages (served by the same app).
 [[redirects]]
   from = "/owner"
   to = "/index.html"
@@ -19,5 +19,15 @@
 
 [[redirects]]
   from = "/owner/"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/finance"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/finance/"
   to = "/index.html"
   status = 200
