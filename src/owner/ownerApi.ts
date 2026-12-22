@@ -11,6 +11,7 @@ export interface Addons {
   student_service?: boolean;
   extra_storage?: number;
   extra_students?: number;
+  extras?: Partial<Record<string, boolean>>;
 }
 
 export interface Subscription {

@@ -19,6 +19,7 @@ import Messaging from './components/Messaging';
 import TeacherExams from './components/TeacherExams';
 import DailyAttendancePage from './components/DailyAttendancePage';
 import { VideoConference } from '../shared/components/VideoConference';
+import { fetchSchoolPlan, lmsHiddenPages, type SchoolPlan } from '../shared/packages/packages';
 
 type NoticeItem = {
   id: string;
@@ -246,6 +247,19 @@ const App: React.FC<AppProps> = ({ onSwitch, schoolId, schoolName, onSchoolIdCha
   const [user, setUser] = useState<User>(getStoredUser);
   const [courses, setCourses] = useState<Course[]>(INITIAL_COURSES);
   const [currentView, setCurrentView] = useState<View>('dashboard');
+
+  // Package-based menus: hide what the school's package does not include.
+  const [schoolPlan, setSchoolPlan] = useState<SchoolPlan | null>(null);
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    fetchSchoolPlan().then((plan) => { if (active) setSchoolPlan(plan); });
+    return () => { active = false; };
+  }, [user?.id, schoolId]);
+  const hiddenViews = useMemo(() => lmsHiddenPages(schoolPlan), [schoolPlan]);
+  useEffect(() => {
+    if (hiddenViews.has(currentView)) setCurrentView('dashboard');
+  }, [hiddenViews, currentView]);
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [activeQuiz, setActiveQuiz] = useState<Quiz | null>(null);
@@ -3829,6 +3843,7 @@ const App: React.FC<AppProps> = ({ onSwitch, schoolId, schoolName, onSchoolIdCha
         studentschool_id={user.studentschool_id}
         teacherschool_id={user.teacherschool_id}
         staffschool_id={user.staffschool_id}
+        hiddenViews={hiddenViews}
       />
       <main className={`flex-1 transition-all duration-300 p-4 sm:p-6 md:p-8 overflow-x-hidden bg-[#f3f0e8] ${isSidebarOpen ? 'hidden md:block' : 'block'} ${isSidebarCollapsed ? 'md:ml-20' : 'md:ml-72'}`}>
         {currentView === 'dashboard' && renderDashboard()}
