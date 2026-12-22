@@ -637,9 +637,14 @@ const App: React.FC<AppProps> = ({ onSwitch, schoolId, schoolName, onSchoolIdCha
     };
   }, [students, teachers, parents, allStudents, currentCashBalanceMMK, studentServiceStaff]);
 
+  const notifyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const notify = useCallback((message: string) => {
     setNotification({ message, type: 'info' });
-    setTimeout(() => setNotification(null), 3000);
+    if (notifyTimerRef.current) clearTimeout(notifyTimerRef.current);
+    notifyTimerRef.current = setTimeout(() => setNotification(null), 3000);
+  }, []);
+  useEffect(() => () => {
+    if (notifyTimerRef.current) clearTimeout(notifyTimerRef.current);
   }, []);
 
   // Package-based menus: hide what the school's package does not include.
