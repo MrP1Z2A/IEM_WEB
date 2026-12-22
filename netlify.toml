@@ -10,3 +10,14 @@
   to = "https://lzlhsmtkkcpomabqaqdu.supabase.co/:splat"
   status = 200
   force = true
+
+# Owner console page (served by the same app).
+[[redirects]]
+  from = "/owner"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/owner/"
+  to = "/index.html"
+  status = 200
