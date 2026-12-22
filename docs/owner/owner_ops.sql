@@ -127,25 +127,32 @@ begin
     v_ids := v_ids || ' union all select auth_uid::text, school_id::text from public.portal_sessions where school_id is not null';
   end if;
 
+  -- Matching uses plain equality joins, so it stays fast with many files.
   execute format($q$
-    with ids as (select distinct on (k) k, school from (%s) s where k is not null order by k, school),
+    with ids as (select k, min(school) as school from (%s) s where k is not null group by k),
     objs as (
-      select o.bucket_id, o.name,
+      select o.id::text as oid, o.bucket_id, o.name,
              coalesce((o.metadata ->> 'size')::bigint, 0) as bytes,
              coalesce(to_jsonb(o) ->> 'owner_id', to_jsonb(o) ->> 'owner') as uploader
         from storage.objects o
     ),
+    segs as (
+      select ob.oid, seg.pos, seg.part
+        from objs ob, unnest(string_to_array(ob.name, '/')) with ordinality as seg(part, pos)
+    ),
+    cands as (
+      select oid, 0::bigint as pos, uploader as key from objs where uploader is not null
+      union all select oid, pos, regexp_replace(part, '^(class-|school_qrs_)', '') from segs
+      union all select oid, pos, split_part(part, '_', 1) from segs
+    ),
+    hit as (
+      select distinct on (c.oid) c.oid, i.school
+        from cands c join ids i on i.k = c.key
+       order by c.oid, c.pos
+    ),
     matched as (
-      select ob.bucket_id, ob.bytes,
-             coalesce(
-               (select i.school from ids i where i.k = ob.uploader),
-               (select i.school
-                  from unnest(string_to_array(ob.name, '/')) with ordinality as seg(part, pos)
-                  join ids i on i.k = regexp_replace(seg.part, '^(class-|school_qrs_)', '')
-                               or i.k = split_part(seg.part, '_', 1)
-                 order by seg.pos limit 1)
-             ) as school
-        from objs ob
+      select ob.bucket_id, ob.bytes, h.school
+        from objs ob left join hit h on h.oid = ob.oid
     )
     select jsonb_build_object(
       'available', true,
