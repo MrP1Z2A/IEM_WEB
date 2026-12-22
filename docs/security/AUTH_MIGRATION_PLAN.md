@@ -10,8 +10,39 @@
 | Phase 2: parent email codes | Skipped for now at the owner's request (built in commit 727d442, reverted). Parents still sign in with email only. |
 | **Phase 3a: real sessions for students, teachers, parents** (`phase3a_portal_sessions.sql` + app code) | Done: merged and live; SQL run. |
 | **Phase 3b: lock every table to "own school only"** (`phase3b_school_lock.sql`, `phase3b_storage_lock.sql`, `phase3b_rollback.sql` + app code) | Done: merged; table lock run live, all apps checked. File lock: run a few days later. |
-| **Phase 3c: within a school** (`phase3c_within_school.sql`, `phase3c_rollback.sql` + app code) | Ready for testing. See "Phase 3c as built". |
-| Phase 3d: private buckets for receipts, report cards, homework (signed links) | Later: needs app changes wherever files are shown. |
+| **Phase 3c: within a school** (`phase3c_within_school.sql`, `phase3c_rollback.sql` + app code) | Done: merged; SQL run live, all apps checked. |
+| **Phase 3d: private receipts and report cards** (`phase3d_private_files.sql`, `phase3d_rollback.sql` + app code) | Ready for testing. See "Phase 3d as built". Homework files later (they share a bucket with course materials). |
+
+### Phase 3d as built
+
+* `payment_receipts` and `report_cards` become **private buckets**, so a
+  stored link no longer opens a file on its own. The app makes a signed link
+  that lasts six hours each time it shows one (`src/shared/storage/signedFiles.ts`):
+  * parent report card and school QR code: `parent/services/smsService.ts`;
+  * the parent's receipt preview: `PaymentCheckout.tsx`;
+  * the student's report cards: `lms/App.tsx`;
+  * the admin's receipt viewer and QR code: `PaymentFinanceHub.tsx`.
+
+  Admin report cards already use authenticated downloads. Signed links also
+  work while the buckets are public, so the app can go live first. If signing
+  fails, the old link is kept.
+* Who can open a file, worked out from the folder in its path:
+  * report cards (`<student>/<file>`): staff, teachers, the student and their
+    parents;
+  * receipts (`<school>/<student>/<file>`): staff, the student and their
+    parents, the uploader, and older receipts that a visible payment points to;
+  * the school QR code (`school_qrs/<school>_...`): everyone in that school.
+* Uploads:
+  * staff can upload anywhere;
+  * teachers can upload report cards;
+  * a parent can upload only into their own child's receipt folder;
+  * replacing and deleting are for staff and the uploader only.
+* Rollback: `phase3d_rollback.sql` makes both buckets public again.
+
+Tests: 16 local checks covering every role, uploads, deleting, a stranger,
+visitors, the rollback and a second run. 9 unit checks for the signing helper.
+3 browser checks (parent report card link and QR signed) plus all earlier
+browser suites.
 
 ### Phase 3c as built
 

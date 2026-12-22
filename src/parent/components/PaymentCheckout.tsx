@@ -4,6 +4,7 @@ import {
   ArrowLeft, QrCode, Upload, FileText, CheckCircle2,
   ShieldCheck, AlertCircle, RefreshCw, Image as ImageIcon, Check
 } from 'lucide-react';
+import { useSignedFileUrl } from '../../shared/storage/signedFiles';
 
 interface PaymentCheckoutProps {
   payment: PaymentRecord | null;
@@ -29,6 +30,8 @@ const PaymentCheckout: React.FC<PaymentCheckoutProps> = ({
     payment?.receipt_url ? 'success' : 'idle'
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Saved receipts are private files (Phase 3d): show them through a signed link.
+  const shownPreviewUrl = useSignedFileUrl(previewUrl);
 
   if (!payment) {
     return (
@@ -256,7 +259,7 @@ const PaymentCheckout: React.FC<PaymentCheckoutProps> = ({
                   </div>
                   {previewUrl.startsWith('data:image') || previewUrl.startsWith('http') ? (
                     <img
-                      src={previewUrl}
+                      src={shownPreviewUrl || undefined}
                       alt="Receipt Preview"
                       className="max-h-48 w-full object-contain rounded-xl bg-white border border-slate-200"
                     />

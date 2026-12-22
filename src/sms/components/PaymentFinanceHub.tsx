@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import { jsPDF } from 'jspdf';
 import { supabase } from '../supabaseClient';
 import { getCurrentTenantContext, withSchoolId, withSchoolIdRows } from '../services/tenantService';
+import { useSignedFileUrl } from '../../shared/storage/signedFiles';
 
 type FinanceView = 'payment' | 'payment-assign' | 'payment-history' | 'student-finance-status' | 'cash-records' | 'payment-qr';
 
@@ -169,6 +170,8 @@ const PaymentFinanceHub: React.FC<PaymentFinanceHubProps> = ({ view, schoolId })
   const [financeStatusTab, setFinanceStatusTab] = useState<'all' | 'pending'>('all');
   const [historyTab, setHistoryTab] = useState<'pending' | 'paid'>('pending');
   const [viewingReceiptUrl, setViewingReceiptUrl] = useState<string | null>(null);
+  // Receipts and the school QR are private files (Phase 3d): shown via signed links.
+  const viewingReceiptSrc = useSignedFileUrl(viewingReceiptUrl);
   const [verifyingPaymentId, setVerifyingPaymentId] = useState<string | null>(null);
   const [verificationNote, setVerificationNote] = useState<string>('');
 
@@ -197,6 +200,7 @@ const PaymentFinanceHub: React.FC<PaymentFinanceHubProps> = ({ view, schoolId })
     is_locked?: boolean;
     created_at?: string;
   } | null>(null);
+  const qrImageSrc = useSignedFileUrl(qrRecord?.qr_image_url);
 
   const [qrBankName, setQrBankName] = useState('KBZPay / CB Pay / WavePay');
   const [qrAccountName, setQrAccountName] = useState('');
@@ -1909,7 +1913,7 @@ const PaymentFinanceHub: React.FC<PaymentFinanceHubProps> = ({ view, schoolId })
                     <div className="flex flex-col items-center justify-center p-6 bg-slate-50 dark:bg-slate-950 rounded-[32px] border border-slate-200 dark:border-slate-800 space-y-4">
                       <div className="w-64 h-64 bg-white p-4 rounded-3xl shadow-xl flex items-center justify-center border border-slate-100 overflow-hidden">
                         <img
-                          src={qrRecord.qr_image_url}
+                          src={qrImageSrc || undefined}
                           alt="School Payment QR Code"
                           className="w-full h-full object-contain"
                         />
@@ -2061,7 +2065,7 @@ const PaymentFinanceHub: React.FC<PaymentFinanceHubProps> = ({ view, schoolId })
             
             <div className="rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-950 flex items-center justify-center p-2 min-h-[300px]">
               <img
-                src={viewingReceiptUrl}
+                src={viewingReceiptSrc || undefined}
                 alt="Payment Receipt"
                 className="max-h-[60vh] object-contain rounded-xl shadow-md"
               />
@@ -2069,7 +2073,7 @@ const PaymentFinanceHub: React.FC<PaymentFinanceHubProps> = ({ view, schoolId })
 
             <div className="flex items-center justify-between pt-2">
               <a
-                href={viewingReceiptUrl}
+                href={viewingReceiptSrc || undefined}
                 target="_blank"
                 rel="noreferrer"
                 className="text-xs font-black text-cyan-600 hover:underline uppercase tracking-widest"
