@@ -5,6 +5,7 @@ import { UserRole } from '../types';
 // Import Supabase client and configuration flag for authentication checks.
 import { isSupabaseConfigured, supabase } from '../src/supabaseClient';
 import { clearReloginNotice, readReloginNotice, startPortalSession } from '../../shared/auth/portalSession';
+import { assertLoginAllowed } from '../../shared/packages/packages';
 import logoIem from '../../sms/src/LOGO_IEM.png';
 
 // Define props accepted by the Login component.
@@ -74,6 +75,9 @@ const Login: React.FC<LoginProps> = ({ onLogin, onBackToHubs }) => {
           person.kind === 'teacher' ? UserRole.TEACHER
           : person.kind === 'student_service' ? UserRole.STUDENT_SERVICE
           : UserRole.STUDENT;
+        if (person.kind === 'teacher' || person.kind === 'student_service') {
+          await assertLoginAllowed(person.kind);
+        }
         onLogin(role, person.email || person.name, person.schoolId || undefined, person.id, person.authUserId || undefined);
         return;
       }

@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { Mail, ShieldCheck, AlertCircle, Info } from 'lucide-react';
 import { clearReloginNotice, readReloginNotice, startParentSession } from '../../shared/auth/portalSession';
+import { assertLoginAllowed } from '../../shared/packages/packages';
 import logoIem from '../../sms/src/LOGO_IEM.png';
 import {
   buildParentMessagingId,
@@ -40,6 +41,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onBackToHubs }) => {
       const data = await startParentSession(normalizedEmail);
 
       if (data && data.length > 0) {
+        await assertLoginAllowed('parent');
         const schoolId = data[0].school_id || '';
         const parentUser = schoolId
           ? findParentMessagingUserByEmail(schoolId, data, normalizedEmail)

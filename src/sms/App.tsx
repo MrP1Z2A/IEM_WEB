@@ -46,6 +46,7 @@ import EditModal from './components/Modals/EditModal';
 import PermissionsModal from './components/Modals/PermissionsModal';
 import { buildParentEntries } from './components/parentDirectoryUtils';
 import logoIem from './src/LOGO_IEM.png';
+import { fetchSchoolPlan, smsHiddenPages, type SchoolPlan } from '../shared/packages/packages';
 
 const DEFAULT_AVATAR = logoIem;
 
@@ -640,6 +641,23 @@ const App: React.FC<AppProps> = ({ onSwitch, schoolId, schoolName, onSchoolIdCha
     setNotification({ message, type: 'info' });
     setTimeout(() => setNotification(null), 3000);
   }, []);
+
+  // Package-based menus: hide what the school's package does not include.
+  const [schoolPlan, setSchoolPlan] = useState<SchoolPlan | null>(null);
+  useEffect(() => {
+    if (onboardingStatus !== 'ready') return;
+    let active = true;
+    fetchSchoolPlan().then((plan) => { if (active) setSchoolPlan(plan); });
+    return () => { active = false; };
+  }, [onboardingStatus, schoolId]);
+  const hiddenPages = useMemo(() => smsHiddenPages(schoolPlan), [schoolPlan]);
+  useEffect(() => {
+    if (hiddenPages.has(currentPage)) {
+      setCurrentPage('dashboard');
+      notify("This page is not included in your school's package.");
+    }
+  }, [hiddenPages, currentPage, notify]);
+
 
   const handleLogout = useCallback(async () => {
     try {
@@ -4565,6 +4583,7 @@ const App: React.FC<AppProps> = ({ onSwitch, schoolId, schoolName, onSchoolIdCha
         schoolName={schoolName}
         schoolLogoUrl={schoolLogoUrl}
         allowedPages={allowedPages}
+        hiddenPages={hiddenPages}
       />
 
       <main className={`flex-1 transition-all duration-300 flex flex-col min-w-0`}>

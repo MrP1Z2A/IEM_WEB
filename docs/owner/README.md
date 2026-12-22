@@ -37,3 +37,29 @@ To undo, run `owner_console_rollback.sql`. It deletes the console's saved packag
 - The console tables are locked. The browser cannot read or change them directly.
 - Every console action runs in the database and first checks that the login is in `platform_owners`. A school admin who opens /owner is refused.
 - School admins can no longer change their school's `plan` or `status` fields. Only the owner can (build plan, phase 1).
+
+## Package-based menus
+
+Each app shows only what the school's package includes. The rules are in one file, `src/shared/packages/packages.ts`, which follows the Packages Plan (section 3) and the add-ons in "IEM Price Update".
+
+| | Tutor | Language Center | Tuition Center | Full School |
+|---|---|---|---|---|
+| Students, classes, attendance, homework, fees, notices, messages | Yes | Yes | Yes | Yes |
+| Teacher logins and teacher pages | Extra | Yes | Yes | Yes |
+| Exams, timetable, class announcements and group chats | Extra | Yes | Yes | Yes |
+| Report cards | Extra | Extra | Yes | Yes |
+| Parent portal (parent login, parent pages) | Add-on | Add-on | Yes | Yes |
+| Student services | Extra | Extra | Add-on | Yes |
+| Achievements, activities, events | Extra | Extra | Extra | Yes |
+| Cash records, video classes | Extra | Extra | Extra | Yes |
+| Live intel, data archive | Extra | Extra | Extra | Yes |
+
+- **Add-on:** a priced add-on. Tick it in the owner console and it is added to the bill.
+- **Extra:** not in the package, but you can switch it on for one school under "Extra features for this school only". There is no charge unless you add a line to the invoice yourself.
+- Nothing is ever deleted. Switching a feature off only hides it, and switching it back shows all the data again.
+- A teacher, parent or student-services login that the package does not include is refused, with a message to ask the school. Someone already signed in is signed out on their next visit.
+- Schools without a saved package count as Full School, so nothing changes until you choose a package in the console.
+
+Setup: run `school_plan.sql` once in the Supabase SQL Editor, after `owner_console.sql`.
+
+For now this hides menus and blocks logins in the apps. Locking hidden features inside the database too comes later (Packages Plan step 7).

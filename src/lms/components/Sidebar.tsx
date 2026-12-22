@@ -21,6 +21,7 @@ interface SidebarProps {
   studentschool_id?: string;
   teacherschool_id?: string;
   staffschool_id?: string;
+  hiddenViews?: Set<string>;
 }
 
 const Sidebar: React.FC<SidebarProps> = ({
@@ -40,7 +41,8 @@ const Sidebar: React.FC<SidebarProps> = ({
   avatarUrl,
   studentschool_id,
   teacherschool_id,
-  staffschool_id
+  staffschool_id,
+  hiddenViews
 }) => {
   const [logoClicks, setLogoClicks] = useState(0);
 
@@ -78,7 +80,7 @@ const Sidebar: React.FC<SidebarProps> = ({
     { id: 'about-school', label: 'About School', icon: 'fa-school-circle-check', roles: [UserRole.STUDENT, UserRole.PARENT, UserRole.TEACHER] },
   ];
 
-  const filteredNavItems = navItems.filter(item => item.roles.includes(userRole));
+  const filteredNavItems = navItems.filter(item => item.roles.includes(userRole) && !hiddenViews?.has(item.id));
 
   return (
     <>

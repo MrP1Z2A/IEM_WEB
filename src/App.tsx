@@ -10,6 +10,7 @@ import {
   findParentMessagingUserByEmail 
 } from './shared/messaging/parentMessaging';
 import { startPortalSession, startParentSession as lookupParentWithSession } from './shared/auth/portalSession';
+import { assertLoginAllowed, fetchSchoolPlan, roleAllowed, ROLE_BLOCKED_MESSAGE, type PortalRole } from './shared/packages/packages';
 import logoIem from './sms/src/LOGO_IEM.png';
 import { Mail, Lock, LogIn, ShieldAlert, Eye, EyeOff } from 'lucide-react';
 
@@ -123,6 +124,33 @@ export default function Portal() {
     }
   }, [appMode]);
 
+  // Package-based logins: someone already signed in (e.g. before the school changed package).
+  useEffect(() => {
+    let role: PortalRole | null = null;
+    if (appMode === 'parent') role = 'parent';
+    else if (appMode === 'student_service') role = 'student_service';
+    else if (appMode === 'lms') {
+      try {
+        const stored = JSON.parse(window.localStorage.getItem('iem_user') || '{}');
+        if (String(stored.role || '').toUpperCase() === 'TEACHER') role = 'teacher';
+      } catch {
+        role = null;
+      }
+    }
+    if (!role) return;
+    const blockedRole = role;
+    let active = true;
+    fetchSchoolPlan().then(async (plan) => {
+      if (!active || roleAllowed(plan, blockedRole)) return;
+      ['iem_logged_in', 'iem_user', 'iem_parent_session', 'iem_parent_data'].forEach((k) => window.localStorage.removeItem(k));
+      await supabase.auth.signOut().catch(() => undefined);
+      if (!active) return;
+      setError(ROLE_BLOCKED_MESSAGE[blockedRole]);
+      setAppMode('portal');
+    });
+    return () => { active = false; };
+  }, [appMode]);
+
   const handleSwitch = () => {
     setAppMode('portal');
   };
@@ -168,6 +196,7 @@ export default function Portal() {
         const students = await lookupParentWithSession(normalizedEmail);
 
         if (students.length > 0) {
+          await assertLoginAllowed('parent');
           startParentSession(students, normalizedEmail);
         } else {
           throw new Error('No student records found linked to this parent email address.');
@@ -201,6 +230,7 @@ export default function Portal() {
       }
 
       if (person?.kind === 'teacher') {
+        await assertLoginAllowed('teacher');
         const newUser = {
           id: person.id,
           role: 'TEACHER',
@@ -229,6 +259,7 @@ export default function Portal() {
           });
           if (signInError) throw signInError;
         }
+        await assertLoginAllowed('student_service');
 
         const newUser = {
           id: person.id,
@@ -254,6 +285,7 @@ export default function Portal() {
       const parentStudents = await lookupParentWithSession(normalizedEmail);
 
       if (parentStudents.length > 0) {
+        await assertLoginAllowed('parent');
         startParentSession(parentStudents, normalizedEmail);
         return;
       }

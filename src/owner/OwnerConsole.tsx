@@ -3,6 +3,7 @@ import {
   ArrowLeft, Building2, CircleDollarSign, FileText, LogOut, Plus, Printer, RefreshCw, Save, Search, ShieldCheck, Tags, X,
 } from 'lucide-react';
 import logoIem from '../sms/src/LOGO_IEM.png';
+import { extraFeatureChoices, FEATURE_LABELS, hasFeature, ALL_FEATURES, type FeatureKey, type SchoolPlan } from '../shared/packages/packages';
 import {
   ownerApi, formatMMK, PACKAGE_KEYS, PACKAGE_LABELS, METHOD_LABELS,
   type BillLine, type Invoice, type PackageKey, type Payment, type PayMethod, type PriceList, type SchoolDetail, type SchoolRow,
@@ -164,6 +165,37 @@ const AddonsBox: React.FC<{ sub: Subscription; prices: PriceList | null; setAddo
   );
 };
 
+const PackageFeatures: React.FC<{ sub: Subscription; setSub: React.Dispatch<React.SetStateAction<Subscription>> }> = ({ sub, setSub }) => {
+  const plan: SchoolPlan = { package: sub.package, edition: sub.edition, addons: { ...sub.addons } };
+  const choices = extraFeatureChoices(sub.package);
+  const extras = sub.addons.extras ?? {};
+  const toggle = (f: FeatureKey, on: boolean) =>
+    setSub((s) => ({ ...s, addons: { ...s.addons, extras: { ...(s.addons.extras ?? {}), [f]: on } } }));
+  const off = ALL_FEATURES.filter((f) => !hasFeature(plan, f));
+
+  return (
+    <div className="mt-4 rounded-xl border border-slate-200 p-3 text-sm">
+      <h3 className="mb-1 font-bold text-slate-800">What this school sees</h3>
+      <p className="mb-2 text-xs text-slate-500">
+        {off.length === 0 ? 'Everything is switched on.' : `Hidden: ${off.map((f) => FEATURE_LABELS[f]).join(', ')}.`}
+      </p>
+      {choices.length > 0 && (
+        <>
+          <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Extra features for this school only (no charge)</div>
+          <div className="grid gap-1 sm:grid-cols-2">
+            {choices.map((f) => (
+              <label key={f} className="flex items-center gap-2">
+                <input type="checkbox" checked={extras[f] === true} onChange={(e) => toggle(f, e.target.checked)} />
+                {FEATURE_LABELS[f]}
+              </label>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
+
 const SubscriptionCard: React.FC<{
   sub: Subscription; setSub: React.Dispatch<React.SetStateAction<Subscription>>; prices: PriceList | null; busy: boolean; onSave: () => void;
 }> = ({ sub, setSub, prices, busy, onSave }) => {
@@ -199,6 +231,7 @@ const SubscriptionCard: React.FC<{
         </label>
       </div>
       {sub.edition === 'cloud' && <AddonsBox sub={sub} prices={prices} setAddon={setAddon} />}
+      <PackageFeatures sub={sub} setSub={setSub} />
       <label className="mt-3 block text-sm font-medium text-slate-700">Notes
         <textarea rows={2} className={inputCls} value={sub.notes ?? ''} onChange={(e) => setSub((s) => ({ ...s, notes: e.target.value }))} />
       </label>

@@ -9,6 +9,7 @@ const SidebarContext = React.createContext<{
   isCollapsed?: boolean;
   onCollapse?: () => void;
   allowedPages?: string[];
+  hiddenPages?: Set<string>;
   openDropdowns: Record<string, boolean>;
   setOpenDropdowns: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
 } | null>(null);
@@ -16,9 +17,9 @@ const SidebarContext = React.createContext<{
 const SidebarSubItem = ({ id, label, activePage }: { id: PageId; label: string; activePage?: PageId }) => {
   const context = React.useContext(SidebarContext);
   if (!context) return null;
-  const { currentPage, setCurrentPage, setIsMobileMenuOpen, allowedPages } = context;
+  const { currentPage, setCurrentPage, setIsMobileMenuOpen, allowedPages, hiddenPages } = context;
 
-  if (allowedPages && !allowedPages.includes(id || "")) return null;
+  if (!isPageVisible(id, allowedPages, hiddenPages)) return null;
 
   return (
     <button
@@ -32,20 +33,28 @@ const SidebarSubItem = ({ id, label, activePage }: { id: PageId; label: string; 
   );
 };
 
+// A page shows when staff permissions allow it (if any) and the school's package does not hide it.
+const isPageVisible = (pageId: string | undefined, allowedPages?: string[], hiddenPages?: Set<string>) =>
+  (!allowedPages || allowedPages.includes(pageId || '')) && !(pageId && hiddenPages?.has(pageId));
+
+// A dropdown shows when at least one of its pages shows.
+const isMenuItemVisible = (
+  id: string | undefined, hasDropdown: boolean | undefined, children: React.ReactNode,
+  allowedPages?: string[], hiddenPages?: Set<string>,
+) => {
+  if (!hasDropdown) return isPageVisible(id, allowedPages, hiddenPages);
+  return React.Children.toArray(children).some((child: any) => isPageVisible(child.props.id, allowedPages, hiddenPages));
+};
+
 const SidebarMenuItem = ({ id, icon, label, hasDropdown, children, activePage }: { id?: PageId; icon?: string; label: string; hasDropdown?: boolean; children?: React.ReactNode; activePage?: PageId }) => {
   const context = React.useContext(SidebarContext);
   if (!context) return null;
-  const { currentPage, setCurrentPage, setIsMobileMenuOpen, isCollapsed, onCollapse, allowedPages, openDropdowns, setOpenDropdowns } = context;
+  const { currentPage, setCurrentPage, setIsMobileMenuOpen, isCollapsed, onCollapse, allowedPages, hiddenPages, openDropdowns, setOpenDropdowns } = context;
 
   const isOpen = openDropdowns[label];
   const isParentActive = children && React.Children.toArray(children).some((child: any) => (child as any).props.id === currentPage);
   const isActive = id && currentPage === id;
-  if (allowedPages && !allowedPages.includes(id || "") && !hasDropdown) return null;
-  if (allowedPages && hasDropdown) {
-    const subItems = React.Children.toArray(children);
-    const isAnySubItemAllowed = subItems.some((child: any) => allowedPages.includes(child.props.id));
-    if (!isAnySubItemAllowed) return null;
-  }
+  if (!isMenuItemVisible(id, hasDropdown, children, allowedPages, hiddenPages)) return null;
 
   return (
     <div className="w-full">
@@ -84,6 +93,7 @@ interface SidebarProps {
   schoolName?: string;
   schoolLogoUrl?: string;
   allowedPages?: string[];
+  hiddenPages?: Set<string>;
 }
 
 const Sidebar: React.FC<SidebarProps> = ({
@@ -96,7 +106,8 @@ const Sidebar: React.FC<SidebarProps> = ({
   onSwitch,
   schoolName,
   schoolLogoUrl,
-  allowedPages
+  allowedPages,
+  hiddenPages
 }) => {
   const [openDropdowns, setOpenDropdowns] = useState<Record<string, boolean>>({});
   const navRef = useRef<HTMLElement | null>(null);
@@ -117,9 +128,10 @@ const Sidebar: React.FC<SidebarProps> = ({
     isCollapsed,
     onCollapse,
     allowedPages,
+    hiddenPages,
     openDropdowns,
     setOpenDropdowns
-  }), [currentPage, setCurrentPage, setIsMobileMenuOpen, isCollapsed, onCollapse, allowedPages, openDropdowns, setOpenDropdowns]);
+  }), [currentPage, setCurrentPage, setIsMobileMenuOpen, isCollapsed, onCollapse, allowedPages, hiddenPages, openDropdowns, setOpenDropdowns]);
 
   return (
     <>
