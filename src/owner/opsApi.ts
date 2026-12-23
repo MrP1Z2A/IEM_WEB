@@ -1,4 +1,4 @@
-import { supabase } from '../sms/supabaseClient';
+import { consoleSupabase as supabase } from './consoleClient';
 import type { PackageKey, SchoolState } from './ownerApi';
 
 export interface OpsSchool {

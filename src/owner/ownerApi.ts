@@ -1,4 +1,4 @@
-import { supabase } from '../sms/supabaseClient';
+import { consoleSupabase as supabase } from './consoleClient';
 
 export type PackageKey = 'full_school' | 'tuition_center' | 'language_center' | 'tutor';
 export type Edition = 'cloud' | 'ssd';
