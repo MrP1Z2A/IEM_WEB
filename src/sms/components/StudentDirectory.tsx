@@ -2,7 +2,7 @@ import React from 'react';
 import { jsPDF } from 'jspdf';
 import { Student } from '../types';
 import { supabase } from '../supabaseClient';
-import { adminResetPortalPassword, getIssuedPassword } from '../../shared/auth/portalLogin';
+import StudentPasswordBox from './StudentPasswordBox';
 import * as XLSX from 'xlsx';
 
 /**
@@ -75,13 +75,6 @@ const StudentDirectory: React.FC<StudentDirectoryProps> = ({
   const [isBulkAssigning, setIsBulkAssigning] = React.useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = React.useState(false);
   const [selectedStudent, setSelectedStudent] = React.useState<Student | null>(null);
-  const [isTempPasswordVisible, setIsTempPasswordVisible] = React.useState(false);
-  const [revealedTempPassword, setRevealedTempPassword] = React.useState<string | null>(null);
-  const [tempPasswordAuthDialogOpen, setTempPasswordAuthDialogOpen] = React.useState(false);
-  const [tempPasswordAuthInput, setTempPasswordAuthInput] = React.useState('');
-  const [tempPasswordAuthError, setTempPasswordAuthError] = React.useState<string | null>(null);
-  const [isTempPasswordAuthSubmitting, setIsTempPasswordAuthSubmitting] = React.useState(false);
-  const [tempPasswordAction, setTempPasswordAction] = React.useState<'view' | 'reset'>('view');
   const [isPhotoUploading, setIsPhotoUploading] = React.useState(false);
   const [photoUploadError, setPhotoUploadError] = React.useState<string | null>(null);
   const [singleAssignClassId, setSingleAssignClassId] = React.useState<string>('');
@@ -216,12 +209,6 @@ const StudentDirectory: React.FC<StudentDirectoryProps> = ({
   };
 
   React.useEffect(() => {
-    setIsTempPasswordVisible(false);
-    setRevealedTempPassword(null);
-    setTempPasswordAuthDialogOpen(false);
-    setTempPasswordAuthInput('');
-    setTempPasswordAuthError(null);
-    setIsTempPasswordAuthSubmitting(false);
     setIsPhotoUploading(false);
     setPhotoUploadError(null);
     setSingleAssignClassId('');
@@ -278,51 +265,6 @@ const StudentDirectory: React.FC<StudentDirectoryProps> = ({
     } finally {
       setIsPhotoUploading(false);
       event.target.value = '';
-    }
-  };
-
-  const unlockTempPassword = async () => {
-    if (!tempPasswordAuthInput.trim()) {
-      setTempPasswordAuthError('Admin password is required.');
-      return;
-    }
-
-    setIsTempPasswordAuthSubmitting(true);
-    setTempPasswordAuthError(null);
-
-    try {
-      const ok = await verifyAdminPassword(tempPasswordAuthInput);
-      if (!ok) {
-        setTempPasswordAuthError('Invalid admin password.');
-        return;
-      }
-
-      const studentId = String((selectedStudent as any)?.id || '');
-      if (tempPasswordAction === 'reset') {
-        // New password the admin can hand to the student.
-        setRevealedTempPassword(await adminResetPortalPassword('student', studentId));
-      } else {
-        // Passwords are kept in a locked table; ask the database for the one
-        // the school handed out (null once the student chose their own).
-        const result = await getIssuedPassword(
-          'student',
-          studentId,
-          (selectedStudent as any)?.temp_password,
-        );
-        setRevealedTempPassword(
-          result.issuedPassword
-          || (result.hasPassword ? 'Changed by the student (hidden). Use Reset to give a new one.' : 'No password set. Use Reset to give one.'),
-        );
-      }
-
-      setIsTempPasswordVisible(true);
-      setTempPasswordAuthDialogOpen(false);
-      setTempPasswordAuthInput('');
-      setTempPasswordAuthError(null);
-    } catch (err: any) {
-      setTempPasswordAuthError(err?.message || 'Could not load the password.');
-    } finally {
-      setIsTempPasswordAuthSubmitting(false);
     }
   };
 
@@ -917,35 +859,11 @@ const StudentDirectory: React.FC<StudentDirectoryProps> = ({
             </div>
 
             {'temp_password' in selectedStudent && (
-              <div className="bg-slate-50 dark:bg-slate-800 rounded-2xl p-4 border border-slate-100 dark:border-slate-700">
-                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">temp_password</p>
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-sm font-semibold break-words">
-                    {isTempPasswordVisible ? (revealedTempPassword || '—') : '••••••••••'}
-                  </p>
-                  <div className="flex shrink-0 gap-2">
-                    {!isTempPasswordVisible && (
-                      <button
-                        type="button" onClick={() => { setTempPasswordAction('view'); setTempPasswordAuthDialogOpen(true); }}
-                        className="px-3 py-1.5 rounded-lg bg-brand-500 text-white text-[10px] font-black uppercase tracking-widest"
-                      >
-                        View
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!window.confirm('Give this student a new password? Their current password will stop working.')) return;
-                        setTempPasswordAction('reset');
-                        setTempPasswordAuthDialogOpen(true);
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 text-[10px] font-black uppercase tracking-widest"
-                    >
-                      Reset
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <StudentPasswordBox
+                key={String((selectedStudent as any).id)}
+                student={selectedStudent}
+                verifyAdminPassword={verifyAdminPassword}
+              />
             )}
 
             <div className="flex justify-end gap-3">
@@ -960,54 +878,6 @@ const StudentDirectory: React.FC<StudentDirectoryProps> = ({
                 className="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs uppercase tracking-widest"
               >
                 Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {tempPasswordAuthDialogOpen && (
-        <div className="fixed inset-0 z-[225] bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-2xl p-6 space-y-5">
-            <h3 className="text-lg font-black tracking-tight">Admin Verification</h3>
-            <p className="text-sm text-slate-600 dark:text-slate-300">
-              {tempPasswordAction === 'reset'
-                ? 'Enter the admin password to give this student a new password.'
-                : "Enter the admin password to view the student's password."}
-            </p>
-
-            <input aria-label="Action"
-              type="password"
-              value={tempPasswordAuthInput}
-              onChange={(e) => setTempPasswordAuthInput(e.target.value)}
-              autoComplete="new-password"
-              name="temp-password-auth"
-              className="w-full bg-slate-50 dark:bg-slate-800 p-3 rounded-xl border border-slate-200 dark:border-slate-700 outline-none"
-              placeholder="Admin password"
-            />
-
-            {tempPasswordAuthError && (
-              <p className="text-xs font-bold text-rose-500">{tempPasswordAuthError}</p>
-            )}
-
-            <div className="flex justify-end gap-3">
-              <button
-                type="button" onClick={() => {
-                  if (isTempPasswordAuthSubmitting) return;
-                  setTempPasswordAuthDialogOpen(false);
-                  setTempPasswordAuthInput('');
-                  setTempPasswordAuthError(null);
-                }}
-                className="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs uppercase tracking-widest"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={unlockTempPassword}
-                disabled={isTempPasswordAuthSubmitting}
-                className={`px-4 py-2.5 rounded-xl text-white font-bold text-xs uppercase tracking-widest ${isTempPasswordAuthSubmitting ? 'bg-brand-300 cursor-not-allowed' : 'bg-brand-500'}`}
-               type="button">
-                {isTempPasswordAuthSubmitting ? 'Verifying...' : tempPasswordAction === 'reset' ? 'Reset password' : 'Unlock'}
               </button>
             </div>
           </div>
