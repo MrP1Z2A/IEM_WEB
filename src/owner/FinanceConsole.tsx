@@ -223,7 +223,8 @@ const EMPTY_ADJ: AdjDraft = { mode: 'pct', value: '' };
 const adjLabel = (name: string, a: Adjustment) => (a.mode === 'pct' ? `${name} ${a.value}%` : name);
 
 const AdjustmentBox: React.FC<{ label: string; value: AdjDraft; onChange: (v: AdjDraft) => void }> = ({ label, value, onChange }) => (
-  <label className="text-sm text-slate-700">{label}
+  <div className="text-sm text-slate-700">
+    <span>{label}</span>
     <div className="flex items-center gap-1">
       <input type="number" min={0} step={value.mode === 'pct' ? '0.5' : '1000'} inputMode="decimal" aria-label={label} placeholder="0"
         className={`${inputCls} w-28`} value={value.value} onChange={(e) => onChange({ ...value, value: e.target.value })} />
@@ -233,7 +234,7 @@ const AdjustmentBox: React.FC<{ label: string; value: AdjDraft; onChange: (v: Ad
         <option value="mmk">MMK</option>
       </select>
     </div>
-  </label>
+  </div>
 );
 
 const InvoicePreview: React.FC<{ subtotal: number; discount: Adjustment; tax: Adjustment }> = ({ subtotal, discount, tax }) => {
