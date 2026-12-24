@@ -4,9 +4,10 @@ import {
 } from 'lucide-react';
 import logoIem from '../sms/src/LOGO_IEM.png';
 import { btn, btnGhost, btnPrimary, ConsoleLoading, ConsoleLogin, inputCls, useConsoleSession, type ConsoleKind } from './consoleShared';
-import { FEATURE_LABELS, hasFeature, packageIncludes, toggleableFeatures, type FeatureKey, type SchoolPlan } from '../shared/packages/packages';
+import { invoiceHtml } from './invoiceTemplate';
+import { FEATURE_LABELS, featureColumn, hasFeature, isAddOn, packageIncludes, toggleableFeatures, type FeatureKey, type SchoolPlan } from '../shared/packages/packages';
 import {
-  ownerApi, formatMMK, invoiceTotals, PACKAGE_KEYS, PACKAGE_LABELS, METHOD_LABELS,
+  ownerApi, formatMMK, invoiceTotals, type Adjustment, PACKAGE_KEYS, PACKAGE_LABELS, METHOD_LABELS,
   type BillLine, type Invoice, type PackageKey, type Payment, type PayMethod, type PriceList, type SchoolDetail, type SchoolRow,
   type SchoolState, type Subscription,
 } from './ownerApi';
@@ -40,33 +41,11 @@ const Card: React.FC<{ title: string; children: React.ReactNode; right?: React.R
 );
 
 
-const escapeHtml = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 
-function printInvoice(inv: Invoice, school: SchoolRow) {
-  const w = window.open('', '_blank', 'width=800,height=900');
+function printInvoice(inv: Invoice, school: SchoolRow, payment?: Payment | null) {
+  const w = window.open('', '_blank', 'width=900,height=1100');
   if (!w) return;
-  const row = (label: string, amount: number, note = '') =>
-    `<tr><td>${escapeHtml(label)}${note}</td><td class="r">${escapeHtml(formatMMK(amount))}</td></tr>`;
-  const items = inv.lines.filter((l) => !l.kind);
-  const adjustments = inv.lines.filter((l) => l.kind);
-  const rows = items.map((l) => row(l.label, l.amount, l.one_time ? ' <em>(one-time)</em>' : '')).join('')
-    + (adjustments.length ? row('Subtotal', items.reduce((n, l) => n + l.amount, 0)) + adjustments.map((l) => row(l.label, l.amount)).join('') : '');
-  w.document.write(`<!DOCTYPE html><html><head><title>Invoice ${inv.number}</title><style>
-    body{font-family:Segoe UI,Arial,sans-serif;color:#0f172a;margin:40px}
-    h1{margin:0 0 4px;font-size:26px} .muted{color:#64748b} table{width:100%;border-collapse:collapse;margin-top:24px}
-    td,th{padding:10px;border-bottom:1px solid #e2e8f0;text-align:left} .r{text-align:right} tfoot td{font-weight:700;font-size:18px;border-bottom:none}
-    .stamp{display:inline-block;margin-top:16px;padding:4px 12px;border-radius:999px;font-weight:700;background:${inv.status === 'paid' ? '#d1fae5' : inv.status === 'void' ? '#e2e8f0' : '#fef3c7'}}
-  </style></head><body>
-    <h1>IEM Invoice #${inv.number}</h1>
-    <div class="muted">Month: ${escapeHtml(inv.period)} · Issued ${escapeHtml(inv.created_at.slice(0, 10))}</div>
-    <p><strong>Bill to:</strong> ${escapeHtml(school.name)}${school.email ? `<br>${escapeHtml(school.email)}` : ''}${school.phone ? `<br>${escapeHtml(school.phone)}` : ''}</p>
-    <table><thead><tr><th>Item</th><th class="r">Amount</th></tr></thead><tbody>${rows}</tbody>
-    <tfoot><tr><td>Total</td><td class="r">${escapeHtml(formatMMK(inv.total_mmk))}</td></tr></tfoot></table>
-    <div class="stamp">${inv.status.toUpperCase()}</div>
-    <p class="muted" style="margin-top:32px">Pay by KBZPay, WavePay, bank transfer or cash. Thank you.</p>
-    <script>window.onload=function(){window.print()}</script>
-  </body></html>`);
+  w.document.write(invoiceHtml(inv, school, payment));
   w.document.close();
 }
 
@@ -103,7 +82,6 @@ const AddonsBox: React.FC<{ sub: Subscription; prices: PriceList | null; setAddo
 }) => {
   const addons = prices?.addons;
   const included = (key: 'parent_portal' | 'student_service') => Boolean(addons?.[key]?.included_in?.includes(sub.package));
-  const discount = Math.round((addons?.extra_students?.discount ?? 0.5) * 100);
   return (
     <div className="mt-4 space-y-2 rounded-xl bg-slate-50 p-3 text-sm">
       {(['parent_portal', 'student_service'] as const).map((key) => (
@@ -113,9 +91,6 @@ const AddonsBox: React.FC<{ sub: Subscription; prices: PriceList | null; setAddo
       <AddonCount value={sub.addons.extra_storage} onChange={(v) => setAddon('extra_storage', v)}>
         × Extra Storage (50 GB, {formatMMK(addons?.extra_storage?.price)} each)
       </AddonCount>
-      <AddonCount value={sub.addons.extra_students} onChange={(v) => setAddon('extra_students', v)}>
-        × Extra Students (blocks of {addons?.extra_students?.block ?? 50}, {discount}% off)
-      </AddonCount>
     </div>
   );
 };
@@ -123,8 +98,8 @@ const AddonsBox: React.FC<{ sub: Subscription; prices: PriceList | null; setAddo
 const PackageFeatures: React.FC<{
   sub: Subscription; setSub: React.Dispatch<React.SetStateAction<Subscription>>; students: number; rate: number;
 }> = ({ sub, setSub, students, rate }) => {
-  const pkg = sub.edition === 'ssd' ? 'tutor' : sub.package;
-  const plan: SchoolPlan = { package: pkg, edition: sub.edition, addons: { ...sub.addons } };
+  const pkg = featureColumn(sub.package, sub.edition);
+  const plan: SchoolPlan = { package: sub.package, edition: sub.edition, addons: { ...sub.addons } };
   const features = toggleableFeatures(pkg);
   const step = rate * students;
   const toggle = (f: FeatureKey, on: boolean) =>
@@ -157,7 +132,7 @@ const PackageFeatures: React.FC<{
                     <span className={on ? '' : 'text-slate-400 line-through'}>{FEATURE_LABELS[f]}</span>
                   </label>
                 </td>
-                <td className="text-xs text-slate-500">{inPkg ? 'Included' : 'Not included'}</td>
+                <td className="text-xs text-slate-500">{inPkg ? 'Included' : isAddOn(pkg, f) ? 'Add on' : 'No (not in package)'}</td>
                 <td className={`text-right text-xs font-semibold ${on && !inPkg ? 'text-amber-700' : 'text-emerald-700'}`}>{diff}</td>
               </tr>
             );
@@ -187,7 +162,7 @@ const SubscriptionCard: React.FC<{
         <label className="text-sm font-medium text-slate-700">Edition
           <select className={inputCls} value={sub.edition} onChange={(e) => setEdition(e.target.value as Subscription['edition'])}>
             <option value="cloud">Cloud (online)</option>
-            <option value="ssd">SSD (offline, Tutor only)</option>
+            <option value="ssd">SSD (offline, own feature list)</option>
           </select>
         </label>
         <label className="text-sm font-medium text-slate-700">Package
@@ -219,35 +194,58 @@ const SubscriptionCard: React.FC<{
   );
 };
 
-const ExtraLineRow: React.FC<{ line: BillLine; onChange: (l: BillLine) => void; onRemove: () => void }> = ({ line, onChange, onRemove }) => (
-  <div className="mt-2 flex items-center gap-2">
-    <input aria-label="Item" placeholder="Item" className={inputCls} value={line.label} onChange={(e) => onChange({ ...line, label: e.target.value })} />
-    <input aria-label="Amount" type="number" className={`${inputCls} w-36`} value={line.amount} onChange={(e) => onChange({ ...line, amount: Number(e.target.value) || 0 })} />
-    <button type="button" aria-label="Remove item" className="text-slate-400 hover:text-red-600" onClick={onRemove}><X size={16} /></button>
+const lineAmount = (l: BillLine) => Math.round((Number(l.qty ?? 1) || 0) * (Number(l.price ?? l.amount) || 0));
+
+const ExtraLineRow: React.FC<{ line: BillLine; onChange: (l: BillLine) => void; onRemove: () => void }> = ({ line, onChange, onRemove }) => {
+  const set = (patch: Partial<BillLine>) => {
+    const next = { ...line, ...patch };
+    onChange({ ...next, amount: lineAmount(next) });
+  };
+  return (
+    <div className="mt-2 flex items-center gap-2">
+      <input aria-label="Item" placeholder="Item" className={inputCls} value={line.label} onChange={(e) => set({ label: e.target.value })} />
+      <input aria-label="Qty" type="number" min={1} className={`${inputCls} w-20`} value={line.qty ?? 1} onChange={(e) => set({ qty: Number(e.target.value) || 0 })} />
+      <span className="text-slate-400">×</span>
+      <input aria-label="Price" type="number" className={`${inputCls} w-32`} value={line.price ?? line.amount} onChange={(e) => set({ price: Number(e.target.value) || 0 })} />
+      <span className="w-32 text-right text-sm text-slate-600">{formatMMK(lineAmount(line))}</span>
+      <button type="button" aria-label="Remove item" className="text-slate-400 hover:text-red-600" onClick={onRemove}><X size={16} /></button>
+    </div>
+  );
+};
+
+/** What the owner typed in a discount/tax box, as the database wants it. */
+type AdjDraft = { mode: 'pct' | 'mmk'; value: string };
+const adjValue = (a: AdjDraft): Adjustment => ({
+  mode: a.mode,
+  value: a.mode === 'pct' ? Math.min(100, Math.max(0, Number(a.value) || 0)) : Math.max(0, Math.round(Number(a.value) || 0)),
+});
+const EMPTY_ADJ: AdjDraft = { mode: 'pct', value: '' };
+const adjLabel = (name: string, a: Adjustment) => (a.mode === 'pct' ? `${name} ${a.value}%` : name);
+
+const AdjustmentBox: React.FC<{ label: string; value: AdjDraft; onChange: (v: AdjDraft) => void }> = ({ label, value, onChange }) => (
+  <div className="text-sm text-slate-700">
+    <span>{label}</span>
+    <div className="flex items-center gap-1">
+      <input type="number" min={0} step={value.mode === 'pct' ? '0.5' : '1000'} inputMode="decimal" aria-label={label} placeholder="0"
+        className={`${inputCls} w-28`} value={value.value} onChange={(e) => onChange({ ...value, value: e.target.value })} />
+      <select aria-label={`${label} type`} className={`${inputCls} w-20`} value={value.mode}
+        onChange={(e) => onChange({ ...value, mode: e.target.value as AdjDraft['mode'] })}>
+        <option value="pct">%</option>
+        <option value="mmk">MMK</option>
+      </select>
+    </div>
   </div>
 );
 
-const pctValue = (v: string) => Math.min(100, Math.max(0, Number(v) || 0));
-
-const PercentBox: React.FC<{ label: string; value: string; onChange: (v: string) => void }> = ({ label, value, onChange }) => (
-  <label className="text-sm text-slate-700">{label}
-    <div className="flex items-center gap-1">
-      <input type="number" min={0} max={100} step="0.5" inputMode="decimal" aria-label={label} placeholder="0"
-        className={`${inputCls} w-24`} value={value} onChange={(e) => onChange(e.target.value)} />
-      <span className="text-slate-500">%</span>
-    </div>
-  </label>
-);
-
-const InvoicePreview: React.FC<{ subtotal: number; discountPct: number; taxPct: number }> = ({ subtotal, discountPct, taxPct }) => {
-  const t = invoiceTotals(subtotal, discountPct, taxPct);
-  if (!discountPct && !taxPct) return null;
+const InvoicePreview: React.FC<{ subtotal: number; discount: Adjustment; tax: Adjustment }> = ({ subtotal, discount, tax }) => {
+  const t = invoiceTotals(subtotal, discount, tax);
+  if (!discount.value && !tax.value) return null;
   return (
     <table className="mt-3 w-full max-w-sm text-sm" aria-label="Invoice total preview">
       <tbody>
         <tr><td className="py-0.5 text-slate-600">Subtotal</td><td className="text-right">{formatMMK(t.subtotal)}</td></tr>
-        {discountPct > 0 && <tr><td className="py-0.5 text-slate-600">Discount {discountPct}%</td><td className="text-right text-emerald-700">−{formatMMK(t.discount)}</td></tr>}
-        {taxPct > 0 && <tr><td className="py-0.5 text-slate-600">Tax {taxPct}%</td><td className="text-right">+{formatMMK(t.tax)}</td></tr>}
+        {discount.value > 0 && <tr><td className="py-0.5 text-slate-600">{adjLabel('Discount', discount)}</td><td className="text-right text-emerald-700">−{formatMMK(t.discount)}</td></tr>}
+        {tax.value > 0 && <tr><td className="py-0.5 text-slate-600">{adjLabel('Tax', tax)}</td><td className="text-right">+{formatMMK(t.tax)}</td></tr>}
         <tr className="border-t border-slate-200 font-bold"><td className="pt-1">Invoice total</td><td className="pt-1 text-right">{formatMMK(t.total)}</td></tr>
       </tbody>
     </table>
@@ -259,14 +257,15 @@ const InvoiceMaker: React.FC<{ schoolId: string; sub: Subscription; prices: Pric
 }) => {
   const [period, setPeriod] = useState(thisMonth);
   const [extra, setExtra] = useState<BillLine[]>([]);
-  const [discount, setDiscount] = useState('');
-  const [tax, setTax] = useState('');
+  const [discount, setDiscount] = useState<AdjDraft>(EMPTY_ADJ);
+  const [tax, setTax] = useState<AdjDraft>(EMPTY_ADJ);
   const training = prices?.services?.[sub.package]?.onsite_training ?? 0;
-  const add = (label: string, amount: number) => setExtra((x) => [...x, { label, amount }]);
-  const subtotal = monthly + extra.reduce((n, l) => n + (l.label.trim() ? Number(l.amount) || 0 : 0), 0);
+  const add = (label: string, price: number) => setExtra((x) => [...x, { label, qty: 1, price, amount: price }]);
+  const subtotal = monthly + extra.reduce((n, l) => n + (l.label.trim() ? lineAmount(l) : 0), 0);
   const create = async () => {
-    const ok = await run(() => ownerApi.createInvoice(schoolId, period, extra, pctValue(discount), pctValue(tax)), `Invoice for ${period} created.`);
-    if (ok) { setExtra([]); setDiscount(''); setTax(''); }
+    const lines = extra.map((l) => ({ ...l, amount: lineAmount(l) }));
+    const ok = await run(() => ownerApi.createInvoice(schoolId, period, lines, adjValue(discount), adjValue(tax)), `Invoice for ${period} created.`);
+    if (ok) { setExtra([]); setDiscount(EMPTY_ADJ); setTax(EMPTY_ADJ); }
   };
 
   return (
@@ -276,10 +275,10 @@ const InvoiceMaker: React.FC<{ schoolId: string; sub: Subscription; prices: Pric
         <label className="text-sm text-slate-700">Month
           <input type="month" className={inputCls} value={period} onChange={(e) => setPeriod(e.target.value)} />
         </label>
-        {training > 0 && <button type="button" className={btnGhost} onClick={() => add('On-site training', training)}>+ On-site training</button>}
+        {training > 0 && <button type="button" className={btnGhost} onClick={() => add('On site training (one time)', training)}>+ On-site training</button>}
         <button type="button" className={btnGhost} onClick={() => add('Travel', 0)}>+ Travel</button>
         {sub.edition === 'ssd' && (
-          <button type="button" className={btnGhost} onClick={() => add('SSD (one-time)', prices?.ssd?.once ?? 400000)}>+ SSD one-time</button>
+          <button type="button" className={btnGhost} onClick={() => add('SMS + SSD lifetime (one time)', prices?.ssd?.once ?? 400000)}>+ SSD lifetime</button>
         )}
         <button type="button" className={btnGhost} onClick={() => add('', 0)}><Plus size={14} /> Other item</button>
       </div>
@@ -289,11 +288,11 @@ const InvoiceMaker: React.FC<{ schoolId: string; sub: Subscription; prices: Pric
           onRemove={() => setExtra((x) => x.filter((_, j) => j !== i))} />
       ))}
       <div className="mt-3 flex flex-wrap items-end gap-3">
-        <PercentBox label="Discount" value={discount} onChange={setDiscount} />
-        <PercentBox label="Tax" value={tax} onChange={setTax} />
+        <AdjustmentBox label="Discount" value={discount} onChange={setDiscount} />
+        <AdjustmentBox label="Tax" value={tax} onChange={setTax} />
         <p className="pb-2 text-xs text-slate-500">Discount comes off the whole invoice; tax is added after the discount.</p>
       </div>
-      <InvoicePreview subtotal={subtotal} discountPct={pctValue(discount)} taxPct={pctValue(tax)} />
+      <InvoicePreview subtotal={subtotal} discount={adjValue(discount)} tax={adjValue(tax)} />
       <button type="button" disabled={busy} className={`${btnPrimary} mt-3`} onClick={create}>
         <FileText size={16} /> Create invoice
       </button>
@@ -306,10 +305,14 @@ const BillCard: React.FC<{ quote: SchoolRow['quote']; children: React.ReactNode 
     <table className="w-full text-sm">
       <tbody>
         {quote.lines.map((l, i) => (
-          <tr key={i} className="border-b border-slate-100"><td className="py-2">{l.label}</td><td className="py-2 text-right">{formatMMK(l.amount)}</td></tr>
+          <tr key={i} className="border-b border-slate-100">
+            <td className="py-2">{l.label}</td>
+            <td className="py-2 text-right text-xs text-slate-500">{l.qty != null && l.price != null ? `${l.qty} × ${l.price.toLocaleString('en-US')}` : ''}</td>
+            <td className="py-2 text-right">{formatMMK(l.amount)}</td>
+          </tr>
         ))}
       </tbody>
-      <tfoot><tr><td className="pt-3 font-bold">Total per month</td><td className="pt-3 text-right text-lg font-bold">{formatMMK(quote.total)}</td></tr></tfoot>
+      <tfoot><tr><td className="pt-3 font-bold" colSpan={2}>Total per month</td><td className="pt-3 text-right text-lg font-bold">{formatMMK(quote.total)}</td></tr></tfoot>
     </table>
     <p className="mt-2 text-xs text-slate-500">Uses the saved package. Press Save first after changing it. Students are counted live.</p>
     {children}
@@ -322,8 +325,8 @@ const INVOICE_STATUS_CLS: Record<Invoice['status'], string> = {
   unpaid: 'bg-amber-100 text-amber-800',
 };
 
-const InvoiceRow: React.FC<{ inv: Invoice; school: SchoolRow; onPay: (id: string) => void; onVoid: (inv: Invoice) => void }> = ({
-  inv, school, onPay, onVoid,
+const InvoiceRow: React.FC<{ inv: Invoice; school: SchoolRow; payment?: Payment; onPay: (id: string) => void; onVoid: (inv: Invoice) => void }> = ({
+  inv, school, payment, onPay, onVoid,
 }) => (
   <tr className="border-t border-slate-100">
     <td className="py-2">{inv.number}</td>
@@ -331,7 +334,7 @@ const InvoiceRow: React.FC<{ inv: Invoice; school: SchoolRow; onPay: (id: string
     <td className="text-right">{formatMMK(inv.total_mmk)}</td>
     <td className="pl-4"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${INVOICE_STATUS_CLS[inv.status]}`}>{inv.status}</span></td>
     <td className="space-x-2 whitespace-nowrap text-right">
-      <button type="button" aria-label={`Print invoice ${inv.number}`} className="text-slate-500 hover:text-slate-900" onClick={() => printInvoice(inv, school)}><Printer size={16} /></button>
+      <button type="button" aria-label={`Print invoice ${inv.number}`} className="text-slate-500 hover:text-slate-900" onClick={() => printInvoice(inv, school, payment)}><Printer size={16} /></button>
       {inv.status === 'unpaid' && (
         <>
           <button type="button" className="text-xs font-semibold text-emerald-700 hover:underline" onClick={() => onPay(inv.id)}>Record payment</button>
@@ -342,14 +345,14 @@ const InvoiceRow: React.FC<{ inv: Invoice; school: SchoolRow; onPay: (id: string
   </tr>
 );
 
-const InvoicesCard: React.FC<{ invoices: Invoice[]; school: SchoolRow; onPay: (id: string) => void; onVoid: (inv: Invoice) => void }> = ({
-  invoices, school, onPay, onVoid,
+const InvoicesCard: React.FC<{ invoices: Invoice[]; payments: Payment[]; school: SchoolRow; onPay: (id: string) => void; onVoid: (inv: Invoice) => void }> = ({
+  invoices, payments, school, onPay, onVoid,
 }) => (
   <Card title="Invoices">
     {invoices.length === 0 ? <p className="text-sm text-slate-500">No invoices yet.</p> : (
       <table className="w-full text-sm">
         <thead><tr className="text-left text-slate-500"><th className="py-1">#</th><th>Month</th><th className="text-right">Total</th><th className="pl-4">Status</th><th /></tr></thead>
-        <tbody>{invoices.map((inv) => <InvoiceRow key={inv.id} inv={inv} school={school} onPay={onPay} onVoid={onVoid} />)}</tbody>
+        <tbody>{invoices.map((inv) => <InvoiceRow key={inv.id} inv={inv} school={school} payment={payments.find((p) => p.invoice_id === inv.id)} onPay={onPay} onVoid={onVoid} />)}</tbody>
       </table>
     )}
   </Card>
@@ -489,7 +492,7 @@ const SchoolPage: React.FC<{ school: SchoolRow; prices: PriceList | null; onBack
         </BillCard>
       </div>
       <div className="grid gap-5 lg:grid-cols-2">
-        <InvoicesCard invoices={invoices} school={school} onPay={payFor} onVoid={voidInvoice} />
+        <InvoicesCard invoices={invoices} payments={detail?.payments ?? []} school={school} onPay={payFor} onVoid={voidInvoice} />
         <PaymentCard schoolId={school.id} unpaid={unpaid} payments={detail?.payments ?? []} pick={pick} setPick={setPick} busy={busy} run={run} />
       </div>
     </div>
@@ -554,26 +557,20 @@ const PriceListPage: React.FC<{ prices: PriceList; onSaved: (p: PriceList) => vo
                 <input type="number" className={cell} value={draft.addons[k].price} onChange={(e) => edit((p) => { p.addons[k].price = num(e.target.value); })} />
               </label>
             ))}
-            <label className="flex items-center justify-between gap-3">Extra Students: block size
-              <input type="number" className={cell} value={draft.addons.extra_students.block} onChange={(e) => edit((p) => { p.addons.extra_students.block = Math.max(1, num(e.target.value)); })} />
-            </label>
             <label className="flex items-center justify-between gap-3">Feature on/off, per student
               <input type="number" aria-label="Feature on/off price per student" className={cell} value={draft.feature_toggle?.per_student ?? 100}
                 onChange={(e) => edit((p) => { p.feature_toggle = { per_student: num(e.target.value) }; })} />
             </label>
-            <label className="flex items-center justify-between gap-3">Extra Students: discount %
-              <input type="number" min={0} max={100} className={cell} value={Math.round(draft.addons.extra_students.discount * 100)}
-                onChange={(e) => edit((p) => { p.addons.extra_students.discount = Math.min(100, num(e.target.value)) / 100; })} />
-            </label>
+            <p className="text-xs text-slate-500">Extra students above a tier are charged at the package&apos;s &quot;above&quot; rate, never more than the next tier.</p>
           </div>
         </Card>
         <Card title="SSD, training, storage and grace">
           <div className="space-y-2 text-sm">
-            <label className="flex items-center justify-between gap-3">SSD one-time price
-              <input type="number" className={cell} value={draft.ssd.once} onChange={(e) => edit((p) => { p.ssd.once = num(e.target.value); })} />
+            <label className="flex items-center justify-between gap-3">SSD lifetime price (one time)
+              <input type="number" aria-label="SSD lifetime price" className={cell} value={draft.ssd.once} onChange={(e) => edit((p) => { p.ssd.once = num(e.target.value); })} />
             </label>
-            <label className="flex items-center justify-between gap-3">SSD per student per month
-              <input type="number" className={cell} value={draft.ssd.per_student} onChange={(e) => edit((p) => { p.ssd.per_student = num(e.target.value); })} />
+            <label className="flex items-center justify-between gap-3">SSD service charge per month
+              <input type="number" aria-label="SSD service charge per month" className={cell} value={draft.ssd.monthly ?? 15000} onChange={(e) => edit((p) => { p.ssd.monthly = num(e.target.value); })} />
             </label>
             {PACKAGE_KEYS.map((k) => (
               <label key={k} className="flex items-center justify-between gap-3">On-site training: {PACKAGE_LABELS[k]}

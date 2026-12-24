@@ -1,5 +1,5 @@
 import { consoleSupabase as supabase } from './consoleClient';
-import { cleanFeatureSwitches } from '../shared/packages/packages';
+import { cleanFeatureSwitches, featureColumn } from '../shared/packages/packages';
 
 export type PackageKey = 'full_school' | 'tuition_center' | 'language_center' | 'tutor';
 export type Edition = 'cloud' | 'ssd';
@@ -26,7 +26,10 @@ export interface Subscription {
   saved: boolean;
 }
 
-export interface BillLine { label: string; amount: number; one_time?: boolean; kind?: 'discount' | 'tax'; pct?: number }
+export interface BillLine { label: string; amount: number; qty?: number; price?: number; one_time?: boolean; kind?: 'discount' | 'tax'; pct?: number }
+
+/** A discount or tax: a percentage or an amount in MMK. */
+export interface Adjustment { mode: 'pct' | 'mmk'; value: number }
 
 export interface Quote {
   students: number;
@@ -88,10 +91,12 @@ export interface PriceList {
     parent_portal: { label: string; price: number; included_in: PackageKey[] };
     student_service: { label: string; price: number; included_in: PackageKey[] };
     extra_storage: { label: string; price: number };
-    extra_students: { label: string; block: number; discount: number };
+    /** Old rule, replaced by automatic extra students (price_update_2026.sql). */
+    extra_students?: { label: string; block: number; discount: number };
   };
   services: Record<PackageKey, { installation: number; onsite_training: number; online_training: number }>;
-  ssd: { once: number; per_student: number };
+  /** once: lifetime price; monthly: service charge (older price lists: per_student). */
+  ssd: { once: number; monthly?: number; per_student?: number };
   grace_days: number;
   storage_included_gb?: Partial<Record<PackageKey, number>>;
   platform?: { plan: string; db_limit_mb: number; storage_limit_gb: number };
@@ -118,9 +123,11 @@ export const formatMMK = (n: number | null | undefined) =>
   `${Math.round(Number(n || 0)).toLocaleString('en-US')} MMK`;
 
 /** The same sums the database uses: discount on everything, tax after the discount. */
-export function invoiceTotals(subtotal: number, discountPct: number, taxPct: number) {
-  const discount = Math.round((subtotal * discountPct) / 100);
-  const tax = Math.round(((subtotal - discount) * taxPct) / 100);
+export function invoiceTotals(subtotal: number, d: Adjustment, t: Adjustment) {
+  const discount = d.mode === 'mmk'
+    ? Math.min(Math.max(0, Math.round(d.value)), Math.max(subtotal, 0))
+    : Math.round((subtotal * d.value) / 100);
+  const tax = t.mode === 'mmk' ? Math.max(0, Math.round(t.value)) : Math.round(((subtotal - discount) * t.value) / 100);
   return { subtotal, discount, tax, total: subtotal - discount + tax };
 }
 
@@ -171,19 +178,26 @@ export const ownerApi = {
       p_edition: sub.edition,
       p_package: sub.package,
       // only real changes from the package are saved, so the bill counts exactly those
-      p_addons: { ...sub.addons, extras: cleanFeatureSwitches(sub.edition === 'ssd' ? 'tutor' : sub.package, sub.addons.extras) },
+      p_addons: { ...sub.addons, extras: cleanFeatureSwitches(featureColumn(sub.package, sub.edition), sub.addons.extras) },
       p_paid_until: sub.paid_until || null,
       p_status: sub.status,
       p_notes: sub.notes || '',
     }),
-  /** Discount and tax are percentages (0 = none). They need finance_update.sql. */
-  async createInvoice(schoolId: string, period: string, extraLines: BillLine[], discountPct = 0, taxPct = 0) {
+  /** Discount and tax: a % or an MMK amount. Amounts need price_update_2026.sql. */
+  async createInvoice(schoolId: string, period: string, extraLines: BillLine[], discount: Adjustment, tax: Adjustment) {
     const base = { p_school: schoolId, p_period: period, p_extra_lines: extraLines };
-    const { data, error } = await supabase.rpc('owner_create_invoice', { ...base, p_discount_pct: discountPct, p_tax_pct: taxPct });
-    if (!error) return data as SchoolDetail;
-    if ((error as { code?: string }).code !== 'PGRST202') throw new Error(error.message || 'Something went wrong.');
-    // Database not updated yet: plain invoices still work.
-    if (discountPct || taxPct) throw new Error('To use discount or tax, run docs/owner/finance_update.sql in Supabase first.');
+    const pct = { p_discount_pct: discount.mode === 'pct' ? discount.value : 0, p_tax_pct: tax.mode === 'pct' ? tax.value : 0 };
+    const mmk = { p_discount_mmk: discount.mode === 'mmk' ? discount.value : 0, p_tax_mmk: tax.mode === 'mmk' ? tax.value : 0 };
+    const missing = (e: unknown) => (e as { code?: string } | null)?.code === 'PGRST202';
+    const first = await supabase.rpc('owner_create_invoice', { ...base, ...pct, ...mmk });
+    if (!first.error) return first.data as SchoolDetail;
+    if (!missing(first.error)) throw new Error(first.error.message || 'Something went wrong.');
+    // Older database: % still works with finance_update.sql, plain invoices always work.
+    if (mmk.p_discount_mmk || mmk.p_tax_mmk) throw new Error('To use amounts for discount or tax, run docs/owner/price_update_2026.sql in Supabase first.');
+    const second = await supabase.rpc('owner_create_invoice', { ...base, ...pct });
+    if (!second.error) return second.data as SchoolDetail;
+    if (!missing(second.error)) throw new Error(second.error.message || 'Something went wrong.');
+    if (pct.p_discount_pct || pct.p_tax_pct) throw new Error('To use discount or tax, run docs/owner/finance_update.sql in Supabase first.');
     return call<SchoolDetail>('owner_create_invoice', base);
   },
   voidInvoice: (invoiceId: string) => call<SchoolDetail>('owner_void_invoice', { p_invoice: invoiceId }),
