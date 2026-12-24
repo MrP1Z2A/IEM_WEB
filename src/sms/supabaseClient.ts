@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { createClient } from '@supabase/supabase-js';
+import { shrinkImage, shrinkRuleFor } from '../shared/media/shrinkImage';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -91,7 +92,16 @@ if (isBrowser) {
     const originalFrom = supabase.storage.from.bind(supabase.storage);
     supabase.storage.from = (bucket: string) => {
       const client = originalFrom(bucket);
-      
+
+      // Shrink photos before they are stored (saves storage; see shared/media/shrinkImage.ts).
+      // The path stays the same, so the code that saved it can still find it.
+      const originalUpload = client.upload.bind(client);
+      client.upload = async (path: string, body: any, options?: any) => {
+        const small = await shrinkImage(body, shrinkRuleFor(bucket));
+        if (small === body) return originalUpload(path, body, options);
+        return originalUpload(path, small, { ...options, contentType: (small as File).type });
+      };
+
       const originalGetPublicUrl = client.getPublicUrl.bind(client);
       client.getPublicUrl = (path: string, options?: any) => {
         const res = originalGetPublicUrl(path, options);
