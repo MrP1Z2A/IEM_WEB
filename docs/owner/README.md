@@ -126,7 +126,7 @@ If anything stops a delete half-way, the database undoes it: nothing is deleted.
 ## Login log (Owner console → Logins)
 
 Setup once: run `docs/owner/login_log.sql` in the Supabase SQL Editor (after
-`owner_console.sql`). Undo: `docs/owner/login_log_rollback.sql`.
+`owner_console.sql`; run it again after updates, it is safe to repeat). Undo: `docs/owner/login_log_rollback.sql`.
 
 Shows who logged in, newest first, with **date and time, type, name and school**:
 students, teachers and student service (LMS), parents (parent app), and school
@@ -134,6 +134,9 @@ owners / admins / staff (SMS). Filter by period (today … 180 days), school and
 the tiles count logins per type and "Different people" counts each person once.
 
 - Only the IEM owner can see it; schools cannot.
+- Also counts **opening an app with a saved login** (SMS, LMS, parent app): most
+  people stay logged in and never see the login page again. At most once every
+  30 minutes per person, so reloading pages does not fill the log.
 - Kept for 180 days. The same person logging in again within 2 minutes counts once.
 - School admins who log in with the school name + password show as
   "School login (name + password)", because that login has no personal name.

@@ -177,7 +177,7 @@ const SchoolList: React.FC<{ log: LoginLog; school: string; setSchool: (v: strin
         })}
       </ul>
     )}
-    <p className="mt-4 text-xs text-slate-500">Logins are kept for 180 days. Repeat logins by the same person within 2 minutes count once.</p>
+    <p className="mt-4 text-xs text-slate-500">Counts real logins and opening an app with a saved login (at most once every 30 minutes per person). Kept for 180 days.</p>
   </section>
 );
 

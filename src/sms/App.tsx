@@ -9,6 +9,7 @@ import { Status, Student, PageId, StudentPermissions } from './types';
 import { supabase } from './supabaseClient';
 import { authService } from './services/authService';
 import { getCurrentTenantContext, withSchoolId } from './services/tenantService';
+import { recordAppOpen } from '../shared/auth/portalSession';
 import { verifySchoolAdminPassword, updateSchoolLoginPassword } from './services/adminSecurity';
 import { DEFAULT_STAFF_ALLOWED_PAGES, normalizeStaffAllowedPages } from './utils/staffPermissions';
 import CreateSchoolPage from './components/CreateSchoolPage';
@@ -843,6 +844,7 @@ const App: React.FC<AppProps> = ({ onSwitch, schoolId, schoolName, onSchoolIdCha
           setOnboardingStatus('needs-school');
         } else {
           setOnboardingStatus('ready');
+          void recordAppOpen();
         }
       } catch (err) {
         if (!active) return;
