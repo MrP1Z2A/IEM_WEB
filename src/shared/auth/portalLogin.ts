@@ -149,6 +149,46 @@ export const getIssuedPassword = async (
   };
 };
 
+/** A new random password: 10 characters with lower, upper, digit and symbol. */
+export const generatePortalPassword = (length = 10): string => {
+  const sets = ['abcdefghijkmnopqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789', '@#$%&*!'];
+  const all = sets.join('');
+  const random = (max: number) => {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    return buf[0] % max;
+  };
+  const chars = sets.map((set) => set[random(set.length)]);
+  while (chars.length < length) chars.push(all[random(all.length)]);
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = random(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+};
+
+/**
+ * Admin "Reset password": gives the person a new password the school can see
+ * (the database scrambles it for login and keeps it readable for "View" until
+ * the person changes it). Returns the new password.
+ */
+export const adminResetPortalPassword = async (kind: PortalPersonKind, personId: string): Promise<string> => {
+  const table = kind === 'teacher' ? 'teachers' : kind === 'student_service' ? 'student_services' : 'students';
+  const password = generatePortalPassword();
+  const { error } = await supabase
+    .from(table)
+    .update({ temp_password: password, temp_password_created_at: new Date().toISOString() })
+    .eq('id', personId);
+  if (error) throw error;
+
+  // Make sure it was really saved (a refused change returns no error).
+  const check = await getIssuedPassword(kind, personId);
+  if (check.issuedPassword !== password) {
+    throw new Error('The new password could not be saved. Your login may not have admin rights; log out and back in, or ask the IEM owner.');
+  }
+  return password;
+};
+
 /** Escapes % and _ so an email is matched literally by .ilike(). */
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 

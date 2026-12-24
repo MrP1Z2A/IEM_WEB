@@ -1,9 +1,10 @@
-import { supabase } from '../sms/supabaseClient';
+import { consoleSupabase as supabase } from './consoleClient';
 
 export type PackageKey = 'full_school' | 'tuition_center' | 'language_center' | 'tutor';
 export type Edition = 'cloud' | 'ssd';
 export type SubStatus = 'trial' | 'active' | 'suspended';
 export type SchoolState = 'trial' | 'active' | 'grace' | 'overdue' | 'suspended' | 'no_date';
+export type PlatformRole = 'owner' | 'finance' | null;
 export type PayMethod = 'kbzpay' | 'wavepay' | 'bank' | 'cash' | 'other';
 
 export interface Addons {
@@ -91,6 +92,8 @@ export interface PriceList {
   services: Record<PackageKey, { installation: number; onsite_training: number; online_training: number }>;
   ssd: { once: number; per_student: number };
   grace_days: number;
+  storage_included_gb?: Partial<Record<PackageKey, number>>;
+  platform?: { plan: string; db_limit_mb: number; storage_limit_gb: number };
 }
 
 export const PACKAGE_KEYS: PackageKey[] = ['full_school', 'tuition_center', 'language_center', 'tutor'];
@@ -142,6 +145,13 @@ export const ownerApi = {
     } catch {
       return false;
     }
+  },
+  /** 'owner', 'finance' or null. Falls back to the older owner check before owner_ops.sql is installed. */
+  async platformRole(): Promise<PlatformRole> {
+    const { data, error } = await supabase.rpc('platform_role');
+    if (!error) return data === 'owner' || data === 'finance' ? data : null;
+    if ((error as { code?: string }).code === 'PGRST202') return (await ownerApi.isOwner()) ? 'owner' : null;
+    return null;
   },
   overview: () => call<SchoolRow[]>('owner_overview'),
   detail: (schoolId: string) => call<SchoolDetail>('owner_school_detail', { p_school: schoolId }),

@@ -1,6 +1,17 @@
-# Owner console (iemsms.com/owner)
+# Finance console (iemsms.com/finance) and Owner console (iemsms.com/owner)
 
-A private page where the IEM owner manages every school. This is Phase 3 of the build plan. Schools never see it, and prices stay in this console only (decision A).
+There are two private consoles. Schools never see either.
+
+| Console | Address | Who | What |
+|---|---|---|---|
+| Finance console | iemsms.com/finance | The owner and finance staff | Packages, bills, invoices, payments, price list (everything below). |
+| Owner console | iemsms.com/owner | The owner only | Usage of every school, limits, platform health, and who can use the consoles (see "Owner console" further down). |
+
+The owner can switch between the two with the button at the top; there is no second login.
+
+## Finance console
+
+The Finance console is where the IEM owner manages every school's money side. This is Phase 3 of the build plan. Schools never see it, and prices stay in this console only (decision A).
 
 ## What it does
 
@@ -28,15 +39,38 @@ Every current school counts as Full School (cloud) until you choose its package,
 
 1. In Supabase, open the SQL Editor and run all of `owner_console.sql`.
 2. In the same editor, run the STEP 2 statement at the bottom of that file, with your own login email in it. It makes your login the owner.
-3. Open https://iemsms.com/owner and sign in with that email and password.
+3. Open https://iemsms.com/finance and sign in with that email and password.
+4. For the Owner console, also run all of `owner_ops.sql` (once). Then open https://iemsms.com/owner.
 
 To undo, run `owner_console_rollback.sql`. It deletes the console's saved packages, invoices and payments, but never the schools' own data.
 
 ## Safety
 
 - The console tables are locked. The browser cannot read or change them directly.
-- Every console action runs in the database and first checks that the login is in `platform_owners`. A school admin who opens /owner is refused.
+- Every console action runs in the database and first checks that the login is in `platform_owners`. A school admin who opens /finance or /owner is refused.
 - School admins can no longer change their school's `plan` or `status` fields. Only the owner can (build plan, phase 1).
+
+## Owner console
+
+`owner_ops.sql` adds the Owner console. It only reads school data; it never changes or deletes anything in a school.
+
+| Tab | What you see |
+|---|---|
+| Overview | Totals (schools, students, teachers), portal logins today and this week, database size and file storage against your Supabase plan's limits, a **Needs attention** list, security checks (row security on every table, school lock, private receipts and report cards, old anonymous logins), storage per bucket, and the biggest database tables. |
+| Schools | Every school with students against its paid limit, storage against its allowance, teachers, parents and staff, last activity, and red or amber flags. Click a school for messages, attendance and homework in the last 30 days, file count, paid-until and contact. Tick **Only problems** to see just the schools with flags. |
+| Team | Who can open the consoles. Add a login as **Finance** (Finance console only) or **Owner** (both). Remove someone. You cannot remove yourself. |
+
+How limits are worked out:
+
+- **Paid students**: the tier on the school's latest bill (for example "Up to 300") plus Extra Students blocks. A school with no bill yet, or on an "Above ..." tier, has no limit.
+- **Storage allowed**: the package's included storage (set it in the Finance console's price list; starting values Full School 50 GB, Tuition 20 GB, Language 10 GB, Tutor 5 GB) plus 50 GB for each Extra Storage add-on.
+- **Storage used** is an estimate. Each file is matched to a school by who uploaded it or by a school, student or class id in its folder name. Files that match nothing are shown as "not matched to a school".
+- Flags: amber at 90% of a limit, red when over. Also: payment overdue or in grace, suspended, and no activity for 30 days.
+- Set your Supabase plan (Free or Pro) at the bottom of the Overview, so the database and storage warnings use the right limits.
+
+To add a finance person: in Supabase go to Authentication → Users → Add user → Create new user (tick Auto Confirm User), then add that email in the Team tab as Finance. They sign in at iemsms.com/finance.
+
+To undo, run `owner_ops_rollback.sql`. The Finance console keeps working; finance staff lose access.
 
 ## Package-based menus
 
