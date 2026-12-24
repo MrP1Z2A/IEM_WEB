@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Activity, AlertTriangle, CircleDollarSign, Database, HardDrive, LogOut, RefreshCw, Save, Search, ShieldCheck, Trash2, UserPlus, Users,
+  Activity, AlertTriangle, CircleDollarSign, Database, HardDrive, LogIn, LogOut, RefreshCw, Save, Search, ShieldCheck, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import logoIem from '../sms/src/LOGO_IEM.png';
 import { PACKAGE_LABELS } from './ownerApi';
@@ -9,6 +9,7 @@ import {
   type Flag, type OpsOverview, type OpsSchool, type PlatformLimits, type SchoolArchive, type TeamMember,
 } from './opsApi';
 import SchoolArchivePanel from './SchoolArchivePanel';
+import LoginsTab from './LoginsTab';
 import { btn, btnGhost, btnPrimary, ConsoleLoading, ConsoleLogin, inputCls, useConsoleSession, type ConsoleKind } from './consoleShared';
 
 const OWNER_CONSOLE: ConsoleKind = {
@@ -18,7 +19,7 @@ const OWNER_CONSOLE: ConsoleKind = {
   denied: 'This login is not the IEM owner. Finance staff use iemsms.com/finance.',
 };
 
-type Tab = 'overview' | 'schools' | 'team';
+type Tab = 'overview' | 'schools' | 'logins' | 'team';
 type ArchiveMap = Map<string, SchoolArchive> | null;   // null: school_archive.sql not installed
 const GB = 1024 ** 3;
 
@@ -454,6 +455,7 @@ const Header: React.FC<{ email: string | null; tab: Tab; setTab: (t: Tab) => voi
   const tabs: [Tab, string, React.ReactNode][] = [
     ['overview', 'Overview', <Activity key="o" size={16} />],
     ['schools', 'Schools', <Users key="s" size={16} />],
+    ['logins', 'Logins', <LogIn key="l" size={16} />],
     ['team', 'Team', <ShieldCheck key="t" size={16} />],
   ];
   return (
@@ -498,6 +500,7 @@ const OwnerConsole: React.FC = () => {
         {tab === 'schools' && ops.data && (
           <SchoolsTab schools={ops.data.schools} archives={ops.archives} openId={openId} setOpenId={setOpenId} onChanged={ops.load} />
         )}
+        {tab === 'logins' && ops.data && <LoginsTab schools={ops.data.schools} />}
         {tab === 'team' && <TeamTab />}
       </main>
     </div>

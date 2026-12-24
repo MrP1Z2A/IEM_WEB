@@ -79,6 +79,27 @@ export interface SchoolArchive {
 
 export interface PurgeFile { bucket_id: string; name: string }
 
+export type LoginKind = 'student' | 'teacher' | 'student_service' | 'parent' | 'owner' | 'admin' | 'staff';
+export interface LoginEvent { at: string; school_id: string | null; school: string; kind: LoginKind; name: string | null }
+export interface LoginLog {
+  total: number;
+  people: number;
+  by_kind: Partial<Record<LoginKind, number>>;
+  by_school: { school_id: string | null; school: string; logins: number }[];
+  events: LoginEvent[];
+}
+export interface LoginFilter { from: Date; to: Date; school: string | null; kind: string | null }
+
+export const LOGIN_KIND_LABELS: Record<LoginKind, string> = {
+  student: 'Student',
+  parent: 'Parent',
+  teacher: 'Teacher',
+  student_service: 'Student service',
+  owner: 'School owner',
+  admin: 'School admin',
+  staff: 'School staff',
+};
+
 const call = async <T>(fn: string, args?: Record<string, unknown>): Promise<T> => {
   const { data, error } = await supabase.rpc(fn, args ?? {});
   if (error) {
@@ -95,6 +116,18 @@ export const opsApi = {
   savePlatform: (p: PlatformLimits) =>
     call<PlatformLimits>('owner_ops_save_platform', { p_plan: p.plan, p_db_limit_mb: p.db_limit_mb, p_storage_limit_gb: p.storage_limit_gb }),
   teamList: () => call<TeamMember[]>('owner_team_list'),
+  loginLog: async (f: LoginFilter): Promise<LoginLog> => {
+    const { data, error } = await supabase.rpc('owner_login_log', {
+      p_from: f.from.toISOString(), p_to: f.to.toISOString(), p_school: f.school, p_kind: f.kind, p_limit: 500,
+    });
+    if (error) {
+      if ((error as { code?: string }).code === 'PGRST202') {
+        throw new Error('The login log is not set up yet. Run docs/owner/login_log.sql in Supabase.');
+      }
+      throw new Error(error.message || 'Could not load the logins.');
+    }
+    return data as LoginLog;
+  },
   teamAdd: (email: string, role: 'owner' | 'finance') => call<TeamMember[]>('owner_team_add', { p_email: email, p_role: role }),
   teamRemove: (userId: string) => call<TeamMember[]>('owner_team_remove', { p_user: userId }),
 
