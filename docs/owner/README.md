@@ -72,6 +72,25 @@ To add a finance person: in Supabase go to Authentication → Users → Add user
 
 To undo, run `owner_ops_rollback.sql`. The Finance console keeps working; finance staff lose access.
 
+## New prices 2026
+
+Setup once, after `finance_update.sql`: run `docs/owner/price_update_2026.sql`
+(undo: `price_update_2026_rollback.sql`).
+
+- Package tiers 100 / 300 / 500 / 800 / 1000 and a per-student rate above 1000,
+  from "Final Price Amount IEM 2026".
+- Extra students: the tier at or below the school's students + each extra
+  student at the per-student rate, never more than the next tier
+  (Tuition, 110 students = 130,000 + 10 × 700 = 137,000).
+- SSD edition: 400,000 once (lifetime) + 15,000 a month; it has its own column
+  in the feature table.
+- Feature table: Yes / Add on / More Function (Parent Portal, Student Service:
+  50,000 each) / No. Add on and No features can be switched on for one school
+  at 100 MMK × students each.
+- Invoices print like the price list's invoice sample (No, Description, Qty,
+  Price, Amount, Total, Tax, Discount, Total Amount). Tax and discount can be a
+  % or an amount.
+
 ## Discount, tax and feature switches (Finance console)
 
 Setup once: run `docs/owner/finance_update.sql` (undo: `finance_update_rollback.sql`).
