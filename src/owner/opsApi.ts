@@ -67,6 +67,18 @@ export interface TeamMember {
   is_me: boolean;
 }
 
+export interface SchoolArchive {
+  school_id: string;
+  archived_at: string;
+  delete_from: string;
+  last_activity_at: string | null;
+  purged_at: string | null;
+  purge_counts: Record<string, number> | null;
+  files_left: number;
+}
+
+export interface PurgeFile { bucket_id: string; name: string }
+
 const call = async <T>(fn: string, args?: Record<string, unknown>): Promise<T> => {
   const { data, error } = await supabase.rpc(fn, args ?? {});
   if (error) {
@@ -85,6 +97,38 @@ export const opsApi = {
   teamList: () => call<TeamMember[]>('owner_team_list'),
   teamAdd: (email: string, role: 'owner' | 'finance') => call<TeamMember[]>('owner_team_add', { p_email: email, p_role: role }),
   teamRemove: (userId: string) => call<TeamMember[]>('owner_team_remove', { p_user: userId }),
+
+  /** Archived and deleted schools; null when school_archive.sql is not installed yet. */
+  archiveList: async (): Promise<SchoolArchive[] | null> => {
+    const { data, error } = await supabase.rpc('owner_school_archive_list');
+    if (error) {
+      if ((error as { code?: string }).code === 'PGRST202') return null;
+      throw new Error(error.message || 'Could not load archived schools.');
+    }
+    return (data as SchoolArchive[]) ?? [];
+  },
+  archive: (schoolId: string) => call<SchoolArchive[]>('owner_school_archive', { p_school: schoolId }),
+  restore: (schoolId: string) => call<SchoolArchive[]>('owner_school_restore', { p_school: schoolId }),
+  purge: (schoolId: string, confirmName: string) =>
+    call<Record<string, number>>('owner_school_purge', { p_school: schoolId, p_confirm_name: confirmName }),
+  purgeFiles: (schoolId: string) => call<PurgeFile[]>('owner_school_purge_files', { p_school: schoolId }),
+
+  /** Removes a deleted school's files from Storage. Returns how many are still left. */
+  removePurgedFiles: async (schoolId: string, onProgress?: (done: number, total: number) => void): Promise<number> => {
+    const files = await opsApi.purgeFiles(schoolId);
+    const byBucket = new Map<string, string[]>();
+    files.forEach((f) => byBucket.set(f.bucket_id, [...(byBucket.get(f.bucket_id) ?? []), f.name]));
+    let done = 0;
+    for (const [bucket, names] of byBucket) {
+      for (let i = 0; i < names.length; i += 100) {
+        const chunk = names.slice(i, i + 100);
+        await supabase.storage.from(bucket).remove(chunk);
+        done += chunk.length;
+        onProgress?.(done, files.length);
+      }
+    }
+    return (await opsApi.purgeFiles(schoolId)).length;
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -113,6 +157,12 @@ export const timeAgo = (iso: string | null | undefined) => {
 
 export const daysSince = (iso: string | null | undefined) =>
   iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : Infinity;
+
+export const INACTIVE_DAYS = 30;
+
+/** Can this school be archived now? (The database checks the same rule.) */
+export const canArchive = (s: OpsSchool) =>
+  daysSince(s.last_activity) >= INACTIVE_DAYS && daysSince(s.created_at) >= INACTIVE_DAYS;
 
 export type Flag = { level: 'red' | 'amber'; text: string };
 

@@ -5,9 +5,10 @@ import {
 import logoIem from '../sms/src/LOGO_IEM.png';
 import { PACKAGE_LABELS } from './ownerApi';
 import {
-  opsApi, formatBytes, timeAgo, schoolFlags, platformFlags,
-  type Flag, type OpsOverview, type OpsSchool, type PlatformLimits, type TeamMember,
+  opsApi, canArchive, formatBytes, timeAgo, schoolFlags, platformFlags,
+  type Flag, type OpsOverview, type OpsSchool, type PlatformLimits, type SchoolArchive, type TeamMember,
 } from './opsApi';
+import SchoolArchivePanel from './SchoolArchivePanel';
 import { btn, btnGhost, btnPrimary, ConsoleLoading, ConsoleLogin, inputCls, useConsoleSession, type ConsoleKind } from './consoleShared';
 
 const OWNER_CONSOLE: ConsoleKind = {
@@ -18,7 +19,15 @@ const OWNER_CONSOLE: ConsoleKind = {
 };
 
 type Tab = 'overview' | 'schools' | 'team';
+type ArchiveMap = Map<string, SchoolArchive> | null;   // null: school_archive.sql not installed
 const GB = 1024 ** 3;
+
+/** Flags for a school, with archived/deleted schools shown as such. */
+const flagsFor = (s: OpsSchool, a: SchoolArchive | undefined): Flag[] => {
+  if (a?.purged_at) return [{ level: 'red', text: 'Deleted' }];
+  if (a) return [{ level: 'amber', text: 'Archived' }];
+  return schoolFlags(s);
+};
 
 // ---------------------------------------------------------------------------
 // Small building blocks
@@ -81,9 +90,12 @@ const PlatformTiles: React.FC<{ o: OpsOverview }> = ({ o }) => {
   );
 };
 
-const AttentionList: React.FC<{ o: OpsOverview; onOpenSchool: (id: string) => void }> = ({ o, onOpenSchool }) => {
+const AttentionList: React.FC<{ o: OpsOverview; archives: ArchiveMap; onOpenSchool: (id: string) => void }> = ({ o, archives, onOpenSchool }) => {
   const platform = platformFlags(o);
-  const schools = o.schools.map((s) => ({ s, flags: schoolFlags(s) })).filter((x) => x.flags.length > 0);
+  const schools = o.schools
+    .filter((s) => !archives?.get(s.id)?.purged_at)
+    .map((s) => ({ s, flags: flagsFor(s, archives?.get(s.id)) }))
+    .filter((x) => x.flags.length > 0);
   if (platform.length === 0 && schools.length === 0) {
     return <Card title="Needs attention"><p className="text-sm text-emerald-700">All good: no school is over its limits and the security checks pass.</p></Card>;
   }
@@ -194,7 +206,7 @@ const PlanSettings: React.FC<{ platform: PlatformLimits; onSaved: () => void }> 
   );
 };
 
-const OverviewTab: React.FC<{ o: OpsOverview; onOpenSchool: (id: string) => void; reload: () => void }> = ({ o, onOpenSchool, reload }) => {
+const OverviewTab: React.FC<{ o: OpsOverview; archives: ArchiveMap; onOpenSchool: (id: string) => void; reload: () => void }> = ({ o, archives, onOpenSchool, reload }) => {
   const buckets = Object.entries(o.storage.by_bucket ?? {})
     .map(([name, v]) => ({ name, bytes: v.bytes, extra: `${v.files} file${v.files === 1 ? "" : "s"}` }))
     .sort((a, b) => b.bytes - a.bytes);
@@ -202,7 +214,7 @@ const OverviewTab: React.FC<{ o: OpsOverview; onOpenSchool: (id: string) => void
   return (
     <div className="space-y-5">
       <PlatformTiles o={o} />
-      <AttentionList o={o} onOpenSchool={onOpenSchool} />
+      <AttentionList o={o} archives={archives} onOpenSchool={onOpenSchool} />
       <HealthCard o={o} />
       <div className="grid gap-5 lg:grid-cols-2">
         <SizeTable title="File storage by bucket" rows={buckets} />
@@ -217,8 +229,10 @@ const OverviewTab: React.FC<{ o: OpsOverview; onOpenSchool: (id: string) => void
 // ---------------------------------------------------------------------------
 // Schools tab
 // ---------------------------------------------------------------------------
-const SchoolRowView: React.FC<{ s: OpsSchool; open: boolean; onToggle: () => void }> = ({ s, open, onToggle }) => {
-  const flags = schoolFlags(s);
+const SchoolRowView: React.FC<{ s: OpsSchool; archives: ArchiveMap; open: boolean; onToggle: () => void; onChanged: () => void }> = ({
+  s, archives, open, onToggle, onChanged,
+}) => {
+  const flags = flagsFor(s, archives?.get(s.id));
   return (
     <>
       <tr className={`cursor-pointer border-t border-slate-100 align-top hover:bg-emerald-50/50 ${open ? 'bg-emerald-50/40' : ''}`} onClick={onToggle}>
@@ -241,7 +255,7 @@ const SchoolRowView: React.FC<{ s: OpsSchool; open: boolean; onToggle: () => voi
       {open && (
         <tr className="bg-emerald-50/40">
           <td colSpan={6} className="px-2 pb-4">
-            <SchoolDetail s={s} />
+            <SchoolDetail s={s} archives={archives} onChanged={onChanged} />
           </td>
         </tr>
       )}
@@ -249,7 +263,7 @@ const SchoolRowView: React.FC<{ s: OpsSchool; open: boolean; onToggle: () => voi
   );
 };
 
-const SchoolDetail: React.FC<{ s: OpsSchool }> = ({ s }) => {
+const SchoolDetail: React.FC<{ s: OpsSchool; archives: ArchiveMap; onChanged: () => void }> = ({ s, archives, onChanged }) => {
   const items: [string, string][] = [
     ['Students', String(s.students)],
     ['Paid student limit', s.student_limit == null ? 'No bill yet / unlimited tier' : String(s.student_limit)],
@@ -275,25 +289,37 @@ const SchoolDetail: React.FC<{ s: OpsSchool }> = ({ s }) => {
         </div>
       ))}
       <a href="/finance" className="mt-2 text-sm font-semibold text-emerald-700 hover:underline">Change package or bill in the Finance console →</a>
+      <div className="sm:col-span-2 lg:col-span-3 mt-2">
+        {archives
+          ? <SchoolArchivePanel s={s} archive={archives.get(s.id)} onChanged={onChanged} />
+          : <p className="text-xs text-slate-500">To archive inactive schools, run docs/owner/school_archive.sql in Supabase first.</p>}
+      </div>
     </div>
   );
 };
 
-const SchoolsTab: React.FC<{ schools: OpsSchool[]; openId: string | null; setOpenId: (id: string | null) => void }> = ({ schools, openId, setOpenId }) => {
+const SchoolsTab: React.FC<{
+  schools: OpsSchool[]; archives: ArchiveMap; openId: string | null; setOpenId: (id: string | null) => void; onChanged: () => void;
+}> = ({ schools, archives, openId, setOpenId, onChanged }) => {
   const [query, setQuery] = useState('');
   const [onlyProblems, setOnlyProblems] = useState(false);
+  const [onlyInactive, setOnlyInactive] = useState(false);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return schools
       .filter((s) => !q || `${s.name} ${s.email ?? ''}`.toLowerCase().includes(q))
-      .filter((s) => !onlyProblems || schoolFlags(s).length > 0);
-  }, [schools, query, onlyProblems]);
+      .filter((s) => !onlyProblems || flagsFor(s, archives?.get(s.id)).length > 0)
+      .filter((s) => !onlyInactive || (canArchive(s) && !archives?.get(s.id)) || (archives?.get(s.id) && !archives.get(s.id)?.purged_at));
+  }, [schools, archives, query, onlyProblems, onlyInactive]);
 
   return (
     <Card title="Usage by school" right={
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-1.5 text-sm text-slate-700">
           <input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} /> Only problems
+        </label>
+        <label className="flex items-center gap-1.5 text-sm text-slate-700">
+          <input type="checkbox" checked={onlyInactive} onChange={(e) => setOnlyInactive(e.target.checked)} /> Inactive 30+ days / archived
         </label>
         <div className="relative">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -309,12 +335,15 @@ const SchoolsTab: React.FC<{ schools: OpsSchool[]; openId: string | null; setOpe
             </tr>
           </thead>
           <tbody>
-            {shown.map((s) => <SchoolRowView key={s.id} s={s} open={openId === s.id} onToggle={() => setOpenId(openId === s.id ? null : s.id)} />)}
+            {shown.map((s) => (
+              <SchoolRowView key={s.id} s={s} archives={archives} open={openId === s.id} onChanged={onChanged}
+                onToggle={() => setOpenId(openId === s.id ? null : s.id)} />
+            ))}
             {shown.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-sm text-slate-500">No schools found.</td></tr>}
           </tbody>
         </table>
       </div>
-      <p className="mt-3 text-xs text-slate-500">Paid limit = the tier on the school's latest bill plus Extra Students. Storage allowed = the package's included storage plus Extra Storage (set both in the Finance console).</p>
+      <p className="mt-3 text-xs text-slate-500">Paid limit = the tier on the school's latest bill plus Extra Students. Storage allowed = the package's included storage plus Extra Storage (set both in the Finance console). Open a school with no activity for 30 days to archive it; 30 days after archiving it can be deleted for good.</p>
     </Card>
   );
 };
@@ -399,20 +428,24 @@ const TeamTab: React.FC = () => {
 // ---------------------------------------------------------------------------
 const useOpsData = () => {
   const [data, setData] = useState<OpsOverview | null>(null);
+  const [archives, setArchives] = useState<ArchiveMap>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      setData(await opsApi.overview());
+      // The archive list is optional: if it fails, the rest of the page still loads.
+      const [overview, list] = await Promise.all([opsApi.overview(), opsApi.archiveList().catch(() => null)]);
+      setData(overview);
+      setArchives(list ? new Map(list.map((a) => [a.school_id, a])) : null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load.');
     } finally {
       setLoading(false);
     }
   }, []);
-  return { data, error, loading, load };
+  return { data, archives, error, loading, load };
 };
 
 const Header: React.FC<{ email: string | null; tab: Tab; setTab: (t: Tab) => void; loading: boolean; onRefresh: () => void; onSignOut: () => void }> = ({
@@ -461,8 +494,10 @@ const OwnerConsole: React.FC = () => {
       <main className="mx-auto max-w-7xl space-y-5 px-4 py-6">
         {ops.error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{ops.error}</p>}
         {!ops.data && !ops.error && tab !== 'team' && <p className="text-sm text-slate-500">Loading…</p>}
-        {tab === 'overview' && ops.data && <OverviewTab o={ops.data} onOpenSchool={openSchool} reload={ops.load} />}
-        {tab === 'schools' && ops.data && <SchoolsTab schools={ops.data.schools} openId={openId} setOpenId={setOpenId} />}
+        {tab === 'overview' && ops.data && <OverviewTab o={ops.data} archives={ops.archives} onOpenSchool={openSchool} reload={ops.load} />}
+        {tab === 'schools' && ops.data && (
+          <SchoolsTab schools={ops.data.schools} archives={ops.archives} openId={openId} setOpenId={setOpenId} onChanged={ops.load} />
+        )}
         {tab === 'team' && <TeamTab />}
       </main>
     </div>
