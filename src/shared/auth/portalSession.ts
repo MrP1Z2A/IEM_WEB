@@ -121,8 +121,27 @@ export const endPortalSession = async (): Promise<void> => {
     const { error } = await supabase.rpc('portal_end_session');
     if (error && !isMissingFunction(error)) warn('portal_end_session failed', error);
     await supabase.auth.signOut();
+    try { sessionStorage.removeItem(APP_OPEN_KEY); } catch { /* ignore */ }
   } catch (error) {
     warn('logout cleanup failed', error);
+  }
+};
+
+const APP_OPEN_KEY = 'iem_app_open_logged';
+
+/**
+ * Tells the Owner console's login log that this person opened the app with a
+ * saved login (docs/owner/login_log.sql). Once per browser tab; never fails.
+ */
+export const recordAppOpen = async (): Promise<void> => {
+  try {
+    if (sessionStorage.getItem(APP_OPEN_KEY)) return;
+    const { data } = await supabase.auth.getSession();
+    if (!data?.session) return;
+    const { error } = await supabase.rpc('log_app_open');
+    if (!error) sessionStorage.setItem(APP_OPEN_KEY, '1');
+  } catch {
+    /* the log is optional: never get in the way */
   }
 };
 

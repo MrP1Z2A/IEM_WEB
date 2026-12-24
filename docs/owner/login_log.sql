@@ -6,6 +6,8 @@
 --   parent                              (parent app login)
 --   school admin / owner / staff        (SMS: school name + school password,
 --                                         or their own email login)
+-- and also when someone opens an app with a saved login (at most once every
+-- 30 minutes per person).
 -- with the school, the person's name and the date and time.
 --
 -- Only the IEM owner can read it (in the Owner console). Schools cannot.
@@ -77,8 +79,8 @@ begin
           or lower(to_jsonb(s) ->> 'secondary_parent_email') = lower(p_person);
       v_name := coalesce(nullif(trim(v_name), ''), p_person);
     else
-      select coalesce(u.email, 'School login (name + password)') into v_name
-        from auth.users u where u.id::text = p_person;
+      select u.email into v_name from auth.users u where u.id::text = p_person;
+      v_name := coalesce(nullif(trim(v_name), ''), 'School login (name + password)');
     end if;
   exception when others then
     v_name := null;   -- a name we cannot find never stops a login
@@ -172,6 +174,38 @@ create trigger zz_iem_log_login
   after update of last_sign_in_at on auth.users
   for each row execute function public._log_email_login();
 
+-- Opening an app with a saved login (no new login needed): the SMS, LMS and
+-- parent app call this once per browser tab. Counted at most once every
+-- 30 minutes per person, so reloading pages does not fill the log.
+create or replace function public.log_app_open()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v jsonb;
+begin
+  if auth.uid() is null then
+    return;
+  end if;
+  v := public.app_person();
+  if v is null or coalesce(v ->> 'school_id', '') = '' then
+    return;
+  end if;
+  if exists (select 1 from public.login_events e
+              where e.kind = v ->> 'kind' and e.person_id = v ->> 'id'
+                and e.at > now() - interval '30 minutes') then
+    return;
+  end if;
+  perform public._log_login(v ->> 'kind', v ->> 'id', v ->> 'school_id');
+exception when others then
+  return;
+end
+$$;
+revoke execute on function public.log_app_open() from public, anon;
+grant execute on function public.log_app_open() to authenticated;
+
 -- -----------------------------------------------------------------------------
 -- 4. Start with the sessions we already know about (only the first time)
 -- -----------------------------------------------------------------------------
@@ -237,5 +271,6 @@ notify pgrst, 'reload schema';
 select to_regclass('public.login_events') is not null
        and exists (select 1 from pg_trigger where tgname = 'zz_log_login' and tgrelid = 'public.portal_sessions'::regclass)
        and exists (select 1 from pg_trigger where tgname = 'zz_log_login' and tgrelid = 'public.profiles'::regclass)
-       and exists (select 1 from pg_proc where proname = 'owner_login_log') as login_log_ready,
+       and exists (select 1 from pg_proc where proname = 'owner_login_log')
+       and exists (select 1 from pg_proc where proname = 'log_app_open') as login_log_ready,
        (select count(*) from public.login_events) as lines_so_far;

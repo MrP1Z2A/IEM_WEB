@@ -17,7 +17,7 @@ import MessagingCenter from './components/MessagingCenter';
 import PaymentCheckout from './components/PaymentCheckout';
 import { fetchParentPortalData, PaymentRecord, SchoolPaymentQr } from './services/smsService';
 import { buildParentMessagingId, getFallbackParentName } from '../shared/messaging/parentMessaging';
-import { checkPortalSession, endPortalSession, setReloginNotice } from '../shared/auth/portalSession';
+import { checkPortalSession, endPortalSession, recordAppOpen, setReloginNotice } from '../shared/auth/portalSession';
 
 type ParentView = 'dashboard' | 'student' | 'institution' | 'messages' | 'news' | 'finance' | 'notice-detail' | 'checkout';
 
@@ -288,7 +288,11 @@ const ParentApp: React.FC<ParentAppProps> = ({ onSwitch }) => {
     if (localStorage.getItem(PARENT_SESSION_KEY) !== 'true') return;
     let cancelled = false;
     void checkPortalSession().then(state => {
-      if (cancelled || state !== 'missing') return;
+      if (cancelled) return;
+      if (state !== 'missing') {
+        void recordAppOpen();
+        return;
+      }
       setReloginNotice();
       clearSession();
     });

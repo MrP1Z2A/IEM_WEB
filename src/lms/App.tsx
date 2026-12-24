@@ -11,7 +11,7 @@ import { INITIAL_USER, INITIAL_COURSES, SCHOOL_EVENTS, SCHOOL_ACTIVITIES, DETAIL
 import { summarizeNotes, generateQuizFromNotes } from './services/aiService';
 import { supabase, isSupabaseConfigured } from './src/supabaseClient';
 import { changePortalPassword } from '../shared/auth/portalLogin';
-import { checkPortalSession, endPortalSession, setReloginNotice } from '../shared/auth/portalSession';
+import { checkPortalSession, endPortalSession, recordAppOpen, setReloginNotice } from '../shared/auth/portalSession';
 import { fetchStudentDirectory } from '../shared/directory/studentDirectory';
 import { signFileUrl } from '../shared/storage/signedFiles';
 import { REPORT_CARD_BUCKET, getAchievementDateValue, getStoragePublicUrl, isMissingColumnError } from '../shared/portalDataUtils';
@@ -1478,7 +1478,11 @@ const App: React.FC<AppProps> = ({ onSwitch, schoolId, schoolName, onSchoolIdCha
     if (!getStoredLoginState()) return;
     let cancelled = false;
     void checkPortalSession().then(state => {
-      if (cancelled || state !== 'missing') return;
+      if (cancelled) return;
+      if (state !== 'missing') {
+        void recordAppOpen();
+        return;
+      }
       setReloginNotice();
       handleLogout();
     });
