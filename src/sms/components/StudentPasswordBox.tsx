@@ -1,6 +1,6 @@
 import React from 'react';
 import { Student } from '../types';
-import { adminResetPortalPassword, getIssuedPassword } from '../../shared/auth/portalLogin';
+import { adminResetPortalPassword, getIssuedPassword, PortalPersonKind } from '../../shared/auth/portalLogin';
 
 type Action = 'view' | 'reset';
 
@@ -23,6 +23,10 @@ const StudentPasswordBox: React.FC<Props> = ({ student, verifyAdminPassword }) =
   const [busy, setBusy] = React.useState(false);
 
   const studentId = String((student as any)?.id || '');
+  // The same box is shown for students, teachers and student-service staff.
+  const role = String((student as any)?.role || 'student');
+  const kind: PortalPersonKind = role === 'teacher' ? 'teacher' : role === 'student_service' ? 'student_service' : 'student';
+  const who = kind === 'teacher' ? 'teacher' : kind === 'student_service' ? 'staff member' : 'student';
 
   const close = () => {
     if (busy) return;
@@ -32,16 +36,16 @@ const StudentPasswordBox: React.FC<Props> = ({ student, verifyAdminPassword }) =
   };
 
   const askReset = () => {
-    if (!window.confirm('Give this student a new password? Their current password will stop working.')) return;
+    if (!window.confirm(`Give this ${who} a new password? Their current password will stop working.`)) return;
     setAction('reset');
   };
 
   const loadPassword = async (current: Action) => {
-    if (current === 'reset') return adminResetPortalPassword('student', studentId);
-    const result = await getIssuedPassword('student', studentId, (student as any)?.temp_password);
+    if (current === 'reset') return adminResetPortalPassword(kind, studentId);
+    const result = await getIssuedPassword(kind, studentId, (student as any)?.temp_password);
     if (result.issuedPassword) return result.issuedPassword;
     return result.hasPassword
-      ? 'Changed by the student (hidden). Use Reset to give a new one.'
+      ? `Changed by the ${who} (hidden). Use Reset to give a new one.`
       : 'No password set. Use Reset to give one.';
   };
 
@@ -99,8 +103,8 @@ const StudentPasswordBox: React.FC<Props> = ({ student, verifyAdminPassword }) =
             <h3 className="text-lg font-black tracking-tight">Admin Verification</h3>
             <p className="text-sm text-slate-600 dark:text-slate-300">
               {action === 'reset'
-                ? 'Enter the admin password to give this student a new password.'
-                : "Enter the admin password to view the student's password."}
+                ? `Enter the admin password to give this ${who} a new password.`
+                : `Enter the admin password to view the ${who}'s password.`}
             </p>
             <input
               aria-label="Admin password"
