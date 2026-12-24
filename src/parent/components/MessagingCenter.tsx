@@ -365,6 +365,31 @@ const ParentMessagingCenter: React.FC<ParentMessagingCenterProps> = ({
     };
   }, [schoolId, parentId, activeChat]);
 
+  // New group chats (e.g. a class chat the school just made) appear without a re-login:
+  // when this parent is added to a group, and whenever the app comes back into view.
+  useEffect(() => {
+    if (!supabase || !schoolId || !parentId) return;
+    const channel = supabase
+      .channel(`parent-group-membership:${parentId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'message_group_members', filter: `user_id=eq.${parentId}` }, () => {
+        void loadGroups();
+      })
+      .subscribe();
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void loadGroups();
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    const timer = window.setInterval(refresh, 60_000);
+    return () => {
+      supabase.removeChannel(channel);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schoolId, parentId]);
+
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
