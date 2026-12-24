@@ -173,8 +173,20 @@ export const generatePortalPassword = (length = 10): string => {
  * the person changes it). Returns the new password.
  */
 export const adminResetPortalPassword = async (kind: PortalPersonKind, personId: string): Promise<string> => {
-  const table = kind === 'teacher' ? 'teachers' : kind === 'student_service' ? 'student_services' : 'students';
   const password = generatePortalPassword();
+
+  // New way: one database step that checks the admin and saves the password,
+  // and says exactly what is wrong when it can't (docs/security/reset_password_fix.sql).
+  const { error: rpcError } = await supabase.rpc('admin_reset_portal_password', {
+    p_kind: kind,
+    p_person_id: personId,
+    p_password: password,
+  });
+  if (!rpcError) return password;
+  if (!isMissingFunction(rpcError)) throw new Error(rpcError.message || 'The new password could not be saved.');
+
+  // Old way (that database step not installed yet).
+  const table = kind === 'teacher' ? 'teachers' : kind === 'student_service' ? 'student_services' : 'students';
   const { error } = await supabase
     .from(table)
     .update({ temp_password: password, temp_password_created_at: new Date().toISOString() })
