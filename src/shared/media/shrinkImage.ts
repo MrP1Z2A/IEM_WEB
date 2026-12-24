@@ -37,23 +37,8 @@ const SHRINKABLE = /^image\/(jpe?g|png|webp|bmp)$/i;
 const canvasToBlob = (canvas: HTMLCanvasElement, type: string, quality: number) =>
   new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
 
-const decode = async (file: Blob): Promise<{ img: CanvasImageSource; width: number; height: number; close: () => void }> => {
-  if (typeof createImageBitmap === 'function') {
-    // 'from-image' keeps phone photos the right way up
-    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions);
-    return { img: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close() };
-  }
-  const url = URL.createObjectURL(file);
-  const img = new Image();
-  img.src = url;
-  try {
-    await img.decode();
-  } catch (e) {
-    URL.revokeObjectURL(url);
-    throw e;
-  }
-  return { img, width: img.naturalWidth, height: img.naturalHeight, close: () => URL.revokeObjectURL(url) };
-};
+/** Reads the photo; 'from-image' keeps phone photos the right way up. */
+const decode = (file: Blob) => createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions);
 
 const renamed = (name: string, ext: string) => (name.includes('.') ? name.replace(/\.[^.]+$/, `.${ext}`) : `${name}.${ext}`);
 
@@ -63,18 +48,23 @@ export async function shrinkImage<T extends Blob>(file: T, rule: ShrinkRule = DE
     if (typeof document === 'undefined' || !(file instanceof Blob)) return file;
     if (rule.maxSide <= 0 || !SHRINKABLE.test(file.type) || file.size < MIN_BYTES) return file;
 
-    const src = await decode(file);
-    const scale = Math.min(1, rule.maxSide / Math.max(src.width, src.height));
-    const width = Math.max(1, Math.round(src.width * scale));
-    const height = Math.max(1, Math.round(src.height * scale));
+    // very old browsers cannot read photos here: upload the original
+    if (typeof createImageBitmap !== 'function') return file;
+    const bmp = await decode(file);
+    const scale = Math.min(1, rule.maxSide / Math.max(bmp.width, bmp.height));
+    const width = Math.max(1, Math.round(bmp.width * scale));
+    const height = Math.max(1, Math.round(bmp.height * scale));
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
-    if (!ctx) { src.close(); return file; }
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(src.img, 0, 0, width, height);
-    src.close();
+    try {
+      if (!ctx) return file;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(bmp, 0, 0, width, height);
+    } finally {
+      bmp.close();
+    }
 
     let out = await canvasToBlob(canvas, 'image/webp', rule.quality);
     if (!out || out.type !== 'image/webp') {
