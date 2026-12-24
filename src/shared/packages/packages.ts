@@ -9,6 +9,11 @@
 //          (Packages Plan section 6, "Changes for one school")
 //   no     same as extra: off unless the owner switches it on
 //
+// Per school, the owner can also switch any feature (except the priced
+// add-ons) ON when the package lacks it, or OFF when the package has it:
+// addons.extras = { homework: false, library: true }. Each switch changes the
+// monthly bill by the price list's "feature_toggle.per_student" × students.
+//
 // Every school without a saved package counts as Full School, which includes
 // everything, so nothing changes for current schools.
 // =============================================================================
@@ -18,13 +23,19 @@ export type PackageKey = 'full_school' | 'tuition_center' | 'language_center' | 
 
 export type FeatureKey =
   | 'teacher_logins'
+  | 'attendance'
+  | 'homework'
   | 'exams'
   | 'report_cards'
   | 'timetable'
   | 'class_chats'
   | 'parent_portal'
   | 'student_service'
+  | 'achievements'
   | 'activities'
+  | 'notice_board'
+  | 'library'
+  | 'fee_payments'
   | 'live_intel'
   | 'cash_records'
   | 'data_archive'
@@ -34,13 +45,19 @@ type Level = 'yes' | 'addon' | 'extra' | 'no';
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   teacher_logins: 'Separate teacher logins',
+  attendance: 'Attendance',
+  homework: 'Homework',
   exams: 'Exams',
   report_cards: 'Report cards',
   timetable: 'Timetable / live calendar',
   class_chats: 'Class announcements & group chats',
   parent_portal: 'Parent portal',
   student_service: 'Student services',
-  activities: 'Achievements, activities, events',
+  achievements: 'Achievements',
+  activities: 'Activities and events',
+  notice_board: 'Notice board',
+  library: 'Library',
+  fee_payments: 'Fee payments',
   live_intel: 'Live intel',
   cash_records: 'Cash records',
   data_archive: 'Data archive',
@@ -49,24 +66,24 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
 
 export const PACKAGE_FEATURES: Record<PackageKey, Record<FeatureKey, Level>> = {
   tutor: {
-    teacher_logins: 'no', exams: 'no', report_cards: 'no', timetable: 'no', class_chats: 'no',
-    parent_portal: 'addon', student_service: 'no', activities: 'no', live_intel: 'no',
-    cash_records: 'no', data_archive: 'no', video: 'extra',
+    teacher_logins: 'no', attendance: 'yes', homework: 'yes', exams: 'no', report_cards: 'no', timetable: 'no', class_chats: 'no',
+    parent_portal: 'addon', student_service: 'no', achievements: 'no', activities: 'no', notice_board: 'extra',
+    library: 'no', fee_payments: 'yes', live_intel: 'no', cash_records: 'no', data_archive: 'no', video: 'extra',
   },
   language_center: {
-    teacher_logins: 'yes', exams: 'yes', report_cards: 'extra', timetable: 'yes', class_chats: 'yes',
-    parent_portal: 'addon', student_service: 'no', activities: 'no', live_intel: 'no',
-    cash_records: 'extra', data_archive: 'no', video: 'extra',
+    teacher_logins: 'yes', attendance: 'yes', homework: 'yes', exams: 'yes', report_cards: 'extra', timetable: 'yes', class_chats: 'yes',
+    parent_portal: 'addon', student_service: 'no', achievements: 'no', activities: 'no', notice_board: 'yes',
+    library: 'extra', fee_payments: 'yes', live_intel: 'no', cash_records: 'extra', data_archive: 'no', video: 'extra',
   },
   tuition_center: {
-    teacher_logins: 'yes', exams: 'yes', report_cards: 'yes', timetable: 'yes', class_chats: 'yes',
-    parent_portal: 'yes', student_service: 'addon', activities: 'extra', live_intel: 'no',
-    cash_records: 'extra', data_archive: 'no', video: 'extra',
+    teacher_logins: 'yes', attendance: 'yes', homework: 'yes', exams: 'yes', report_cards: 'yes', timetable: 'yes', class_chats: 'yes',
+    parent_portal: 'yes', student_service: 'addon', achievements: 'extra', activities: 'extra', notice_board: 'yes',
+    library: 'extra', fee_payments: 'yes', live_intel: 'no', cash_records: 'extra', data_archive: 'no', video: 'extra',
   },
   full_school: {
-    teacher_logins: 'yes', exams: 'yes', report_cards: 'yes', timetable: 'yes', class_chats: 'yes',
-    parent_portal: 'yes', student_service: 'yes', activities: 'yes', live_intel: 'yes',
-    cash_records: 'yes', data_archive: 'yes', video: 'yes',
+    teacher_logins: 'yes', attendance: 'yes', homework: 'yes', exams: 'yes', report_cards: 'yes', timetable: 'yes', class_chats: 'yes',
+    parent_portal: 'yes', student_service: 'yes', achievements: 'yes', activities: 'yes', notice_board: 'yes',
+    library: 'yes', fee_payments: 'yes', live_intel: 'yes', cash_records: 'yes', data_archive: 'yes', video: 'yes',
   },
 };
 
@@ -88,21 +105,49 @@ export const FULL_SCHOOL_PLAN: SchoolPlan = { package: 'full_school', edition: '
 const isPackage = (v: unknown): v is PackageKey =>
   v === 'full_school' || v === 'tuition_center' || v === 'language_center' || v === 'tutor';
 
+/** Parent Portal and Student Service are priced add-ons with their own boxes, not switches. */
+const PRICED_ADDONS: FeatureKey[] = ['parent_portal', 'student_service'];
+
+/** A school's on/off switch for one feature (Achievements used to be part of Activities). */
+const featureSwitch = (extras: Partial<Record<string, boolean>> | undefined, f: FeatureKey) =>
+  extras?.[f] ?? (f === 'achievements' ? extras?.activities : undefined);
+
 /** Is this feature on for a school with this plan? */
 export function hasFeature(plan: SchoolPlan | null | undefined, feature: FeatureKey): boolean {
   const p = plan && isPackage(plan.package) ? plan : FULL_SCHOOL_PLAN;
   const level = PACKAGE_FEATURES[p.package][feature];
+  if (PRICED_ADDONS.includes(feature)) return level === 'yes' || p.addons?.[feature] === true;
+  const switched = featureSwitch(p.addons?.extras, feature);
+  if (switched === false) return false;   // switched off for this school
   if (level === 'yes') return true;
-  if (level === 'addon' && p.addons?.[feature] === true) return true;
-  return p.addons?.extras?.[feature] === true;
+  return switched === true;               // switched on for this school
 }
 
-/** Features the owner can switch on as "extras" for this package (not included, not a priced add-on). */
+/** Does the package itself include this feature? */
+export const packageIncludes = (pkg: PackageKey, f: FeatureKey) => PACKAGE_FEATURES[pkg][f] === 'yes';
+
+/** Features the owner can switch on/off per school. */
+export function toggleableFeatures(_pkg: PackageKey): FeatureKey[] {
+  return ALL_FEATURES.filter((f) => !PRICED_ADDONS.includes(f));
+}
+
+/** Old name, kept for callers: features the package does not include. */
 export function extraFeatureChoices(pkg: PackageKey): FeatureKey[] {
-  return ALL_FEATURES.filter((f) => {
-    const level = PACKAGE_FEATURES[pkg][f];
-    return level === 'extra' || level === 'no';
+  return toggleableFeatures(pkg).filter((f) => !packageIncludes(pkg, f));
+}
+
+/**
+ * Keeps only real changes from the package: "on" for features it lacks and
+ * "off" for features it has. The bill counts exactly these.
+ */
+export function cleanFeatureSwitches(pkg: PackageKey, extras: Partial<Record<string, boolean>> | undefined) {
+  const out: Partial<Record<FeatureKey, boolean>> = {};
+  toggleableFeatures(pkg).forEach((f) => {
+    const v = featureSwitch(extras, f);
+    if (v === true && !packageIncludes(pkg, f)) out[f] = true;
+    if (v === false && packageIncludes(pkg, f)) out[f] = false;
   });
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -110,13 +155,19 @@ export function extraFeatureChoices(pkg: PackageKey): FeatureKey[] {
 // ---------------------------------------------------------------------------
 const SMS_PAGES: Record<FeatureKey, string[]> = {
   teacher_logins: ['teachers', 'teacher-register', 'teacher-attendance'],
+  attendance: ['student-attendance', 'class-attendance', 'sms-attendance'],
+  homework: ['homework'],
   exams: ['exam'],
   report_cards: ['report-card'],
   timetable: ['live-calendar'],
   class_chats: ['class-group-management', 'class-announcements'],
   parent_portal: ['parents', 'parent-detail', 'announcements-parent'],
   student_service: ['student-service', 'student-service-batch'],
-  activities: ['student-achievements', 'events', 'student-activities'],
+  achievements: ['student-achievements'],
+  activities: ['events', 'student-activities'],
+  notice_board: ['notice', 'notice-detail'],
+  library: ['library'],
+  fee_payments: ['payment', 'payment-assign', 'payment-history', 'payment-qr', 'student-finance-status'],
   live_intel: ['live-intel'],
   cash_records: ['cash-records'],
   data_archive: ['data-archive'],
@@ -124,6 +175,8 @@ const SMS_PAGES: Record<FeatureKey, string[]> = {
 };
 
 const LMS_PAGES: Partial<Record<FeatureKey, string[]>> = {
+  homework: ['homework'],
+  notice_board: ['notice-board', 'notice-detail'],
   exams: ['exams'],
   timetable: ['timetable'],
   video: ['video-conference'],

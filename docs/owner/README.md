@@ -72,6 +72,20 @@ To add a finance person: in Supabase go to Authentication → Users → Add user
 
 To undo, run `owner_ops_rollback.sql`. The Finance console keeps working; finance staff lose access.
 
+## Discount, tax and feature switches (Finance console)
+
+Setup once: run `docs/owner/finance_update.sql` (undo: `finance_update_rollback.sql`).
+
+- **Make an invoice** has **Discount %** and **Tax %** boxes. The discount comes
+  off the whole invoice, tax is added after the discount; both are printed as
+  their own lines under a subtotal.
+- **What this school sees** lists every feature (homework, attendance, exams,
+  report cards, achievements, library, fee payments, ...). Untick to hide it from
+  the school's menus, tick to add one the package lacks. Each change from the
+  package costs or saves **100 MMK × the school's students per month** (Price
+  list → "Feature on/off, per student"). Switching off never takes a bill below 0.
+  Parent Portal and Student Service keep their own priced add-on boxes.
+
 ## Archive and delete inactive schools (Owner console)
 
 Setup once: run `docs/owner/school_archive.sql` in the Supabase SQL Editor (after
