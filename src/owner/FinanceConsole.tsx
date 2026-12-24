@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import logoIem from '../sms/src/LOGO_IEM.png';
 import { btn, btnGhost, btnPrimary, ConsoleLoading, ConsoleLogin, inputCls, useConsoleSession, type ConsoleKind } from './consoleShared';
+import { invoiceHtml } from './invoiceTemplate';
 import { FEATURE_LABELS, featureColumn, hasFeature, isAddOn, packageIncludes, toggleableFeatures, type FeatureKey, type SchoolPlan } from '../shared/packages/packages';
 import {
   ownerApi, formatMMK, invoiceTotals, type Adjustment, PACKAGE_KEYS, PACKAGE_LABELS, METHOD_LABELS,
@@ -40,53 +41,11 @@ const Card: React.FC<{ title: string; children: React.ReactNode; right?: React.R
 );
 
 
-const escapeHtml = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 
-const num0 = (n: number | null | undefined) => Math.round(Number(n || 0)).toLocaleString('en-US');
-
-/** The invoice layout from the 2026 price list's "Invoice Design Sample". */
-function invoiceHtml(inv: Invoice, school: SchoolRow) {
-  const items = inv.lines.filter((l) => !l.kind);
-  const tax = inv.lines.filter((l) => l.kind === 'tax');
-  const discount = inv.lines.filter((l) => l.kind === 'discount');
-  const subtotal = items.reduce((n, l) => n + l.amount, 0);
-  const itemRows = items.map((l, i) => {
-    const qty = l.qty ?? 1;
-    const price = l.price ?? l.amount;
-    return `<tr><td class="c">${i + 1}</td><td>${escapeHtml(l.label)}</td><td class="r">${escapeHtml(String(qty))}</td>`
-      + `<td class="r">${num0(price)}</td><td class="r">${num0(l.amount)}</td></tr>`;
-  }).join('');
-  const sumRow = (label: string, value: string, cls = '') =>
-    `<tr class="sum ${cls}"><td></td><td></td><td></td><td class="r">${escapeHtml(label)}</td><td class="r">${escapeHtml(value)}</td></tr>`;
-  const adj = (lines: BillLine[], name: string) =>
-    lines.length ? lines.map((l) => sumRow(l.pct ? `${name} ${l.pct}%` : name, num0(l.amount))).join('') : sumRow(name, '-');
-  return `<!DOCTYPE html><html><head><title>Invoice ${inv.number}</title><style>
-    body{font-family:Helvetica,Arial,sans-serif;color:#0f172a;margin:40px}
-    h1{margin:0 0 6px;font-size:30px;font-weight:800} .muted{color:#64748b}
-    .head{display:flex;justify-content:space-between;align-items:flex-start;gap:24px}
-    table{width:100%;border-collapse:collapse;margin-top:24px;font-size:14px}
-    th{background:#00a3ff;color:#fff;text-align:left;padding:8px;font-weight:600}
-    td{padding:8px;border:1px solid #e2e8f0} tbody tr:nth-child(even) td{background:#f8fafc}
-    .r{text-align:right} .c{text-align:center} .sum td{background:#f8fafc}
-    .grand td{font-weight:800;font-size:16px}
-    .stamp{display:inline-block;margin-top:16px;padding:4px 12px;border-radius:999px;font-weight:700;background:${inv.status === 'paid' ? '#d1fae5' : inv.status === 'void' ? '#e2e8f0' : '#fef3c7'}}
-  </style></head><body>
-    <div class="head"><div><h1>Invoice</h1><div class="muted">IEM · No. ${inv.number}</div></div>
-      <div class="r muted">Month: ${escapeHtml(inv.period)}<br>Issued: ${escapeHtml(inv.created_at.slice(0, 10))}</div></div>
-    <p><strong>Bill to:</strong> ${escapeHtml(school.name)}${school.email ? `<br>${escapeHtml(school.email)}` : ''}${school.phone ? `<br>${escapeHtml(school.phone)}` : ''}</p>
-    <table><thead><tr><th class="c" style="width:40px">No</th><th>Description</th><th class="r" style="width:70px">Qty</th><th class="r" style="width:120px">Price</th><th class="r" style="width:130px">Amount</th></tr></thead>
-    <tbody>${itemRows}${sumRow('Total', num0(subtotal))}${adj(tax, 'Tax')}${adj(discount, 'Discount')}${sumRow('Total Amount', `${num0(inv.total_mmk)} MMK`, 'grand')}</tbody></table>
-    <div class="stamp">${inv.status.toUpperCase()}</div>
-    <p class="muted" style="margin-top:32px">Pay by KBZPay, WavePay, bank transfer or cash. Thank you.</p>
-    <script>window.onload=function(){window.print()}</script>
-  </body></html>`;
-}
-
-function printInvoice(inv: Invoice, school: SchoolRow) {
-  const w = window.open('', '_blank', 'width=900,height=1000');
+function printInvoice(inv: Invoice, school: SchoolRow, payment?: Payment | null) {
+  const w = window.open('', '_blank', 'width=900,height=1100');
   if (!w) return;
-  w.document.write(invoiceHtml(inv, school));
+  w.document.write(invoiceHtml(inv, school, payment));
   w.document.close();
 }
 
@@ -365,8 +324,8 @@ const INVOICE_STATUS_CLS: Record<Invoice['status'], string> = {
   unpaid: 'bg-amber-100 text-amber-800',
 };
 
-const InvoiceRow: React.FC<{ inv: Invoice; school: SchoolRow; onPay: (id: string) => void; onVoid: (inv: Invoice) => void }> = ({
-  inv, school, onPay, onVoid,
+const InvoiceRow: React.FC<{ inv: Invoice; school: SchoolRow; payment?: Payment; onPay: (id: string) => void; onVoid: (inv: Invoice) => void }> = ({
+  inv, school, payment, onPay, onVoid,
 }) => (
   <tr className="border-t border-slate-100">
     <td className="py-2">{inv.number}</td>
@@ -374,7 +333,7 @@ const InvoiceRow: React.FC<{ inv: Invoice; school: SchoolRow; onPay: (id: string
     <td className="text-right">{formatMMK(inv.total_mmk)}</td>
     <td className="pl-4"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${INVOICE_STATUS_CLS[inv.status]}`}>{inv.status}</span></td>
     <td className="space-x-2 whitespace-nowrap text-right">
-      <button type="button" aria-label={`Print invoice ${inv.number}`} className="text-slate-500 hover:text-slate-900" onClick={() => printInvoice(inv, school)}><Printer size={16} /></button>
+      <button type="button" aria-label={`Print invoice ${inv.number}`} className="text-slate-500 hover:text-slate-900" onClick={() => printInvoice(inv, school, payment)}><Printer size={16} /></button>
       {inv.status === 'unpaid' && (
         <>
           <button type="button" className="text-xs font-semibold text-emerald-700 hover:underline" onClick={() => onPay(inv.id)}>Record payment</button>
@@ -385,14 +344,14 @@ const InvoiceRow: React.FC<{ inv: Invoice; school: SchoolRow; onPay: (id: string
   </tr>
 );
 
-const InvoicesCard: React.FC<{ invoices: Invoice[]; school: SchoolRow; onPay: (id: string) => void; onVoid: (inv: Invoice) => void }> = ({
-  invoices, school, onPay, onVoid,
+const InvoicesCard: React.FC<{ invoices: Invoice[]; payments: Payment[]; school: SchoolRow; onPay: (id: string) => void; onVoid: (inv: Invoice) => void }> = ({
+  invoices, payments, school, onPay, onVoid,
 }) => (
   <Card title="Invoices">
     {invoices.length === 0 ? <p className="text-sm text-slate-500">No invoices yet.</p> : (
       <table className="w-full text-sm">
         <thead><tr className="text-left text-slate-500"><th className="py-1">#</th><th>Month</th><th className="text-right">Total</th><th className="pl-4">Status</th><th /></tr></thead>
-        <tbody>{invoices.map((inv) => <InvoiceRow key={inv.id} inv={inv} school={school} onPay={onPay} onVoid={onVoid} />)}</tbody>
+        <tbody>{invoices.map((inv) => <InvoiceRow key={inv.id} inv={inv} school={school} payment={payments.find((p) => p.invoice_id === inv.id)} onPay={onPay} onVoid={onVoid} />)}</tbody>
       </table>
     )}
   </Card>
@@ -532,7 +491,7 @@ const SchoolPage: React.FC<{ school: SchoolRow; prices: PriceList | null; onBack
         </BillCard>
       </div>
       <div className="grid gap-5 lg:grid-cols-2">
-        <InvoicesCard invoices={invoices} school={school} onPay={payFor} onVoid={voidInvoice} />
+        <InvoicesCard invoices={invoices} payments={detail?.payments ?? []} school={school} onPay={payFor} onVoid={voidInvoice} />
         <PaymentCard schoolId={school.id} unpaid={unpaid} payments={detail?.payments ?? []} pick={pick} setPick={setPick} busy={busy} run={run} />
       </div>
     </div>
