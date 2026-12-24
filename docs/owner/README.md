@@ -72,6 +72,24 @@ To add a finance person: in Supabase go to Authentication → Users → Add user
 
 To undo, run `owner_ops_rollback.sql`. The Finance console keeps working; finance staff lose access.
 
+## Archive and delete inactive schools (Owner console)
+
+Setup once: run `docs/owner/school_archive.sql` in the Supabase SQL Editor (after
+`owner_ops.sql`). Undo: `docs/owner/school_archive_rollback.sql`.
+
+Owner console → Schools → open a school (tick "Inactive 30+ days / archived" to
+find them):
+
+| Step | When | What happens |
+|---|---|---|
+| **Archive school** | no activity for 30 days | The school is locked: nobody can log in (admins, teachers, students, parents) and anyone logged in is signed out. Nothing is deleted. |
+| **Restore** | any time before deleting | The school works again exactly as before. |
+| **Delete for good** | 30 days after archiving, after typing the school name | Deletes the school's data, logins and files. **Kept:** fee payments (with student names), receipts, cash records, and your Finance console bills. Cannot be undone. |
+
+"Activity" = any new record the school created (attendance, messages, payments…),
+a portal login or page view, or an admin sign-in or session still in use.
+If anything stops a delete half-way, the database undoes it: nothing is deleted.
+
 ## Package-based menus
 
 Each app shows only what the school's package includes. The rules are in one file, `src/shared/packages/packages.ts`, which follows the Packages Plan (section 3) and the add-ons in "IEM Price Update".

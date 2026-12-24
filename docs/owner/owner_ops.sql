@@ -191,30 +191,60 @@ exception when others then
 end;
 $$;
 
--- Last activity per school: latest portal login, or latest admin sign-in.
+-- Last activity per school: newest school data row, portal login/page view,
+-- or admin sign-in/session (same as in school_archive.sql).
 create or replace function public._ops_last_activity()
 returns jsonb
 language plpgsql stable security definer set search_path = public
 as $$
-declare v_out jsonb := '{}'::jsonb; v_admin jsonb := '{}'::jsonb;
+declare
+  v_out   jsonb := '{}'::jsonb;
+  v_part  jsonb;
+  v_sql   text;
+  v_parts text[] := array[]::text[];
+  t       record;
 begin
+  for t in
+    select c.table_name
+      from information_schema.columns c
+      join information_schema.tables tb on tb.table_schema = c.table_schema and tb.table_name = c.table_name
+     where c.table_schema = 'public' and c.column_name = 'created_at' and tb.table_type = 'BASE TABLE'
+       and c.table_name not in ('owner_invoices', 'owner_payments', 'school_subscriptions', 'school_archive',
+                                'school_purge_files', '_fix_admin_role_backup', 'schools')
+       and exists (select 1 from information_schema.columns s
+                    where s.table_schema = 'public' and s.table_name = c.table_name and s.column_name = 'school_id')
+  loop
+    v_parts := v_parts || format(
+      'select school_id::text s, max(created_at)::timestamptz t from public.%I where school_id is not null group by 1',
+      t.table_name);
+  end loop;
+
   if to_regclass('public.portal_sessions') is not null then
-    select coalesce(jsonb_object_agg(school_id, t), '{}'::jsonb) into v_out
-      from (select school_id, max(last_seen_at) t from public.portal_sessions where school_id is not null group by 1) x;
+    v_parts := v_parts || 'select school_id s, max(last_seen_at) t from public.portal_sessions where school_id is not null group by 1'::text;
   end if;
-  begin
-    select coalesce(jsonb_object_agg(s, t), '{}'::jsonb) into v_admin
-      from (select p.school_id::text s, max(u.last_sign_in_at) t
-              from public.profiles p join auth.users u on u.id = p.id
-             where p.school_id is not null group by 1) y;
-  exception when others then v_admin := '{}'::jsonb;
-  end;
-  -- keep the later of the two
-  return (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from (
-            select k, max(v::text) as v from (
-              select key k, value #>> '{}' v from jsonb_each(v_out)
-              union all select key, value #>> '{}' from jsonb_each(v_admin)) z
-            where v is not null group by k) w);
+  v_parts := v_parts || 'select p.school_id::text s, max(u.last_sign_in_at) t from public.profiles p join auth.users u on u.id = p.id where p.school_id is not null group by 1'::text;
+  v_parts := v_parts || $q$select p.school_id::text s,
+                                  max(coalesce((to_jsonb(se) ->> 'refreshed_at')::timestamptz,
+                                               (to_jsonb(se) ->> 'updated_at')::timestamptz,
+                                               (to_jsonb(se) ->> 'created_at')::timestamptz)) t
+                             from public.profiles p join auth.sessions se on se.user_id = p.id
+                            where p.school_id is not null group by 1$q$::text;
+
+  foreach v_sql in array v_parts loop
+    begin
+      execute format('select coalesce(jsonb_object_agg(s, t), ''{}''::jsonb) from (%s) q where s is not null and t is not null', v_sql)
+        into v_part;
+    exception when others then
+      v_part := '{}'::jsonb;   -- a table that does not fit is skipped
+    end;
+    -- keep the later time per school
+    select coalesce(jsonb_object_agg(k, to_jsonb(m)), '{}'::jsonb) into v_out
+      from (select k, max(v::timestamptz) m
+              from (select key k, value #>> '{}' v from jsonb_each(v_out)
+                    union all select key, value #>> '{}' from jsonb_each(v_part)) z
+             group by k) w;
+  end loop;
+  return v_out;
 end;
 $$;
 
