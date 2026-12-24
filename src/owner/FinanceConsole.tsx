@@ -4,9 +4,9 @@ import {
 } from 'lucide-react';
 import logoIem from '../sms/src/LOGO_IEM.png';
 import { btn, btnGhost, btnPrimary, ConsoleLoading, ConsoleLogin, inputCls, useConsoleSession, type ConsoleKind } from './consoleShared';
-import { extraFeatureChoices, FEATURE_LABELS, hasFeature, ALL_FEATURES, type FeatureKey, type SchoolPlan } from '../shared/packages/packages';
+import { FEATURE_LABELS, hasFeature, packageIncludes, toggleableFeatures, type FeatureKey, type SchoolPlan } from '../shared/packages/packages';
 import {
-  ownerApi, formatMMK, PACKAGE_KEYS, PACKAGE_LABELS, METHOD_LABELS,
+  ownerApi, formatMMK, invoiceTotals, PACKAGE_KEYS, PACKAGE_LABELS, METHOD_LABELS,
   type BillLine, type Invoice, type PackageKey, type Payment, type PayMethod, type PriceList, type SchoolDetail, type SchoolRow,
   type SchoolState, type Subscription,
 } from './ownerApi';
@@ -46,9 +46,12 @@ const escapeHtml = (s: string) =>
 function printInvoice(inv: Invoice, school: SchoolRow) {
   const w = window.open('', '_blank', 'width=800,height=900');
   if (!w) return;
-  const rows = inv.lines
-    .map((l) => `<tr><td>${escapeHtml(l.label)}${l.one_time ? ' <em>(one-time)</em>' : ''}</td><td class="r">${escapeHtml(formatMMK(l.amount))}</td></tr>`)
-    .join('');
+  const row = (label: string, amount: number, note = '') =>
+    `<tr><td>${escapeHtml(label)}${note}</td><td class="r">${escapeHtml(formatMMK(amount))}</td></tr>`;
+  const items = inv.lines.filter((l) => !l.kind);
+  const adjustments = inv.lines.filter((l) => l.kind);
+  const rows = items.map((l) => row(l.label, l.amount, l.one_time ? ' <em>(one-time)</em>' : '')).join('')
+    + (adjustments.length ? row('Subtotal', items.reduce((n, l) => n + l.amount, 0)) + adjustments.map((l) => row(l.label, l.amount)).join('') : '');
   w.document.write(`<!DOCTYPE html><html><head><title>Invoice ${inv.number}</title><style>
     body{font-family:Segoe UI,Arial,sans-serif;color:#0f172a;margin:40px}
     h1{margin:0 0 4px;font-size:26px} .muted{color:#64748b} table{width:100%;border-collapse:collapse;margin-top:24px}
@@ -117,40 +120,62 @@ const AddonsBox: React.FC<{ sub: Subscription; prices: PriceList | null; setAddo
   );
 };
 
-const PackageFeatures: React.FC<{ sub: Subscription; setSub: React.Dispatch<React.SetStateAction<Subscription>> }> = ({ sub, setSub }) => {
-  const plan: SchoolPlan = { package: sub.package, edition: sub.edition, addons: { ...sub.addons } };
-  const choices = extraFeatureChoices(sub.package);
-  const extras = sub.addons.extras ?? {};
+const PackageFeatures: React.FC<{
+  sub: Subscription; setSub: React.Dispatch<React.SetStateAction<Subscription>>; students: number; rate: number;
+}> = ({ sub, setSub, students, rate }) => {
+  const pkg = sub.edition === 'ssd' ? 'tutor' : sub.package;
+  const plan: SchoolPlan = { package: pkg, edition: sub.edition, addons: { ...sub.addons } };
+  const features = toggleableFeatures(pkg);
+  const step = rate * students;
   const toggle = (f: FeatureKey, on: boolean) =>
     setSub((s) => ({ ...s, addons: { ...s.addons, extras: { ...(s.addons.extras ?? {}), [f]: on } } }));
-  const off = ALL_FEATURES.filter((f) => !hasFeature(plan, f));
+  const added = features.filter((f) => !packageIncludes(pkg, f) && hasFeature(plan, f));
+  const removed = features.filter((f) => packageIncludes(pkg, f) && !hasFeature(plan, f));
+  const change = (added.length - removed.length) * step;
 
   return (
     <div className="mt-4 rounded-xl border border-slate-200 p-3 text-sm">
       <h3 className="mb-1 font-bold text-slate-800">What this school sees</h3>
       <p className="mb-2 text-xs text-slate-500">
-        {off.length === 0 ? 'Everything is switched on.' : `Hidden: ${off.map((f) => FEATURE_LABELS[f]).join(', ')}.`}
+        Tick to show a feature, untick to hide it. Each change from the package is {formatMMK(rate)} × {students} students
+        = {formatMMK(step)} a month (added: plus, removed: minus). Priced add-ons have their own boxes above.
       </p>
-      {choices.length > 0 && (
-        <>
-          <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Extra features for this school only (no charge)</div>
-          <div className="grid gap-1 sm:grid-cols-2">
-            {choices.map((f) => (
-              <label key={f} className="flex items-center gap-2">
-                <input type="checkbox" checked={extras[f] === true} onChange={(e) => toggle(f, e.target.checked)} />
-                {FEATURE_LABELS[f]}
-              </label>
-            ))}
-          </div>
-        </>
-      )}
+      <table className="w-full">
+        <thead>
+          <tr className="text-left text-xs uppercase tracking-wide text-slate-500"><th className="py-1">Feature</th><th>In package</th><th className="text-right">Bill</th></tr>
+        </thead>
+        <tbody>
+          {features.map((f) => {
+            const on = hasFeature(plan, f);
+            const inPkg = packageIncludes(pkg, f);
+            const diff = on === inPkg ? '' : on ? `+${formatMMK(step)}` : `−${formatMMK(step)}`;
+            return (
+              <tr key={f} className="border-t border-slate-100">
+                <td className="py-1">
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={on} onChange={(e) => toggle(f, e.target.checked)} />
+                    <span className={on ? '' : 'text-slate-400 line-through'}>{FEATURE_LABELS[f]}</span>
+                  </label>
+                </td>
+                <td className="text-xs text-slate-500">{inPkg ? 'Included' : 'Not included'}</td>
+                <td className={`text-right text-xs font-semibold ${on && !inPkg ? 'text-amber-700' : 'text-emerald-700'}`}>{diff}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="mt-2 text-xs font-semibold text-slate-700" role="status">
+        {added.length + removed.length === 0
+          ? 'Same as the package: no change to the bill.'
+          : `${added.length} added, ${removed.length} removed: ${change >= 0 ? '+' : '−'}${formatMMK(Math.abs(change))} a month. Save to update the bill.`}
+      </p>
     </div>
   );
 };
 
 const SubscriptionCard: React.FC<{
-  sub: Subscription; setSub: React.Dispatch<React.SetStateAction<Subscription>>; prices: PriceList | null; busy: boolean; onSave: () => void;
-}> = ({ sub, setSub, prices, busy, onSave }) => {
+  sub: Subscription; setSub: React.Dispatch<React.SetStateAction<Subscription>>; prices: PriceList | null; students: number; busy: boolean; onSave: () => void;
+}> = ({ sub, setSub, prices, students, busy, onSave }) => {
   const setAddon = (key: keyof Subscription['addons'], value: boolean | number) =>
     setSub((s) => ({ ...s, addons: { ...s.addons, [key]: value } }));
   const setEdition = (edition: Subscription['edition']) =>
@@ -183,7 +208,7 @@ const SubscriptionCard: React.FC<{
         </label>
       </div>
       {sub.edition === 'cloud' && <AddonsBox sub={sub} prices={prices} setAddon={setAddon} />}
-      <PackageFeatures sub={sub} setSub={setSub} />
+      <PackageFeatures sub={sub} setSub={setSub} students={students} rate={prices?.feature_toggle?.per_student ?? 100} />
       <label className="mt-3 block text-sm font-medium text-slate-700">Notes
         <textarea rows={2} className={inputCls} value={sub.notes ?? ''} onChange={(e) => setSub((s) => ({ ...s, notes: e.target.value }))} />
       </label>
@@ -202,15 +227,46 @@ const ExtraLineRow: React.FC<{ line: BillLine; onChange: (l: BillLine) => void; 
   </div>
 );
 
-const InvoiceMaker: React.FC<{ schoolId: string; sub: Subscription; prices: PriceList | null; busy: boolean; run: RunFn }> = ({
-  schoolId, sub, prices, busy, run,
+const pctValue = (v: string) => Math.min(100, Math.max(0, Number(v) || 0));
+
+const PercentBox: React.FC<{ label: string; value: string; onChange: (v: string) => void }> = ({ label, value, onChange }) => (
+  <label className="text-sm text-slate-700">{label}
+    <div className="flex items-center gap-1">
+      <input type="number" min={0} max={100} step="0.5" inputMode="decimal" aria-label={label} placeholder="0"
+        className={`${inputCls} w-24`} value={value} onChange={(e) => onChange(e.target.value)} />
+      <span className="text-slate-500">%</span>
+    </div>
+  </label>
+);
+
+const InvoicePreview: React.FC<{ subtotal: number; discountPct: number; taxPct: number }> = ({ subtotal, discountPct, taxPct }) => {
+  const t = invoiceTotals(subtotal, discountPct, taxPct);
+  if (!discountPct && !taxPct) return null;
+  return (
+    <table className="mt-3 w-full max-w-sm text-sm" aria-label="Invoice total preview">
+      <tbody>
+        <tr><td className="py-0.5 text-slate-600">Subtotal</td><td className="text-right">{formatMMK(t.subtotal)}</td></tr>
+        {discountPct > 0 && <tr><td className="py-0.5 text-slate-600">Discount {discountPct}%</td><td className="text-right text-emerald-700">−{formatMMK(t.discount)}</td></tr>}
+        {taxPct > 0 && <tr><td className="py-0.5 text-slate-600">Tax {taxPct}%</td><td className="text-right">+{formatMMK(t.tax)}</td></tr>}
+        <tr className="border-t border-slate-200 font-bold"><td className="pt-1">Invoice total</td><td className="pt-1 text-right">{formatMMK(t.total)}</td></tr>
+      </tbody>
+    </table>
+  );
+};
+
+const InvoiceMaker: React.FC<{ schoolId: string; sub: Subscription; prices: PriceList | null; monthly: number; busy: boolean; run: RunFn }> = ({
+  schoolId, sub, prices, monthly, busy, run,
 }) => {
   const [period, setPeriod] = useState(thisMonth);
   const [extra, setExtra] = useState<BillLine[]>([]);
+  const [discount, setDiscount] = useState('');
+  const [tax, setTax] = useState('');
   const training = prices?.services?.[sub.package]?.onsite_training ?? 0;
   const add = (label: string, amount: number) => setExtra((x) => [...x, { label, amount }]);
+  const subtotal = monthly + extra.reduce((n, l) => n + (l.label.trim() ? Number(l.amount) || 0 : 0), 0);
   const create = async () => {
-    if (await run(() => ownerApi.createInvoice(schoolId, period, extra), `Invoice for ${period} created.`)) setExtra([]);
+    const ok = await run(() => ownerApi.createInvoice(schoolId, period, extra, pctValue(discount), pctValue(tax)), `Invoice for ${period} created.`);
+    if (ok) { setExtra([]); setDiscount(''); setTax(''); }
   };
 
   return (
@@ -232,6 +288,12 @@ const InvoiceMaker: React.FC<{ schoolId: string; sub: Subscription; prices: Pric
           onChange={(nl) => setExtra((x) => x.map((y, j) => (j === i ? nl : y)))}
           onRemove={() => setExtra((x) => x.filter((_, j) => j !== i))} />
       ))}
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <PercentBox label="Discount" value={discount} onChange={setDiscount} />
+        <PercentBox label="Tax" value={tax} onChange={setTax} />
+        <p className="pb-2 text-xs text-slate-500">Discount comes off the whole invoice; tax is added after the discount.</p>
+      </div>
+      <InvoicePreview subtotal={subtotal} discountPct={pctValue(discount)} taxPct={pctValue(tax)} />
       <button type="button" disabled={busy} className={`${btnPrimary} mt-3`} onClick={create}>
         <FileText size={16} /> Create invoice
       </button>
@@ -420,10 +482,10 @@ const SchoolPage: React.FC<{ school: SchoolRow; prices: PriceList | null; onBack
       </div>
       <StatusLine msg={msg} />
       <div className="grid gap-5 lg:grid-cols-2">
-        <SubscriptionCard sub={sub} setSub={setSub} prices={prices} busy={busy}
+        <SubscriptionCard sub={sub} setSub={setSub} prices={prices} students={(detail?.quote ?? school.quote).students} busy={busy}
           onSave={() => run(() => ownerApi.saveSubscription(school.id, sub), 'Saved.')} />
         <BillCard quote={detail?.quote ?? school.quote}>
-          <InvoiceMaker schoolId={school.id} sub={sub} prices={prices} busy={busy} run={run} />
+          <InvoiceMaker schoolId={school.id} sub={sub} prices={prices} monthly={(detail?.quote ?? school.quote).total} busy={busy} run={run} />
         </BillCard>
       </div>
       <div className="grid gap-5 lg:grid-cols-2">
@@ -494,6 +556,10 @@ const PriceListPage: React.FC<{ prices: PriceList; onSaved: (p: PriceList) => vo
             ))}
             <label className="flex items-center justify-between gap-3">Extra Students: block size
               <input type="number" className={cell} value={draft.addons.extra_students.block} onChange={(e) => edit((p) => { p.addons.extra_students.block = Math.max(1, num(e.target.value)); })} />
+            </label>
+            <label className="flex items-center justify-between gap-3">Feature on/off, per student
+              <input type="number" aria-label="Feature on/off price per student" className={cell} value={draft.feature_toggle?.per_student ?? 100}
+                onChange={(e) => edit((p) => { p.feature_toggle = { per_student: num(e.target.value) }; })} />
             </label>
             <label className="flex items-center justify-between gap-3">Extra Students: discount %
               <input type="number" min={0} max={100} className={cell} value={Math.round(draft.addons.extra_students.discount * 100)}
