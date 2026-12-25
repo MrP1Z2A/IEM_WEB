@@ -1,0 +1,8 @@
+# The main .gitignore skips *.cjs files; the desktop app is written in them.
+!*.cjs
+node_modules/
+web/
+bin/
+dist/
+.data/
+.cache/

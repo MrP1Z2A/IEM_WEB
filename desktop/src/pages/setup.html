@@ -1,0 +1,38 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>IEM School Management: setup</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self'">
+<link rel="stylesheet" href="style.css"></head>
+<body>
+<div class="card">
+  <div class="brand"><img src="logo.png" alt=""><b>IEM School Management</b></div>
+
+  <section id="new">
+    <h1>Log in to your school</h1>
+    <p>Connect this PC to the internet (Wi-Fi) for this first step. IEM checks your school online, sets it up on this PC, and then works without internet.</p>
+    <label for="name">School name</label>
+    <input id="name" autocomplete="off" placeholder="e.g. Sunrise Tutor">
+    <label for="slug">Short name (slug)</label>
+    <input id="slug" autocomplete="off" placeholder="e.g. sunrise-tutor">
+    <label for="password">School password</label>
+    <input id="password" type="password" autocomplete="off">
+    <div class="hint">The same details as the School Login on iemsms.com. Your school is created by IEM.</div>
+    <button id="create">Connect and set up</button>
+    <button class="link" id="toRestore">Restore from a backup on the IEM USB instead</button>
+    <div class="error" id="err1"></div>
+  </section>
+
+  <section id="restore" class="hidden">
+    <h1>Restore a backup</h1>
+    <p>Choose a backup from the IEM USB and enter the school password.</p>
+    <label for="file">Backup</label>
+    <select id="file"></select>
+    <button class="link" id="browse">Choose a backup file...</button>
+    <label for="pw">School password</label>
+    <input id="pw" type="password" autocomplete="off">
+    <button id="doRestore">Restore</button>
+    <button class="link" id="toNew">Log in to my school instead</button>
+    <div class="error" id="err2"></div>
+  </section>
+</div>
+<script src="setup.js"></script>
+</body></html>

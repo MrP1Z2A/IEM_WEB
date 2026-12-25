@@ -13,10 +13,10 @@ From the owner's answers in `IEM_SSD_Plan.docx` and the follow-up questions.
 | Grace days | 7 |
 | Backup | The dongle itself, plus Google Drive backup to the school's own Google account (encrypted, free, included) |
 | Hardware | SanDisk Ultra Flair USB 3.0 stick (genuine, from an official reseller) used as a dongle instead of an SSD. It carries the IEM program and the licence; the app runs only while it is plugged in. |
-| Where data lives | Encrypted on the school PC's own drive. The app copies the latest data to the dongle every time it closes, so the dongle is always a fresh backup. If the PC breaks, restore from the dongle onto a new PC. |
+| Where data lives | On the school PC's own drive, in the Windows/Mac user's app folder (protected by the PC login). The app saves an encrypted backup to the dongle every time it closes (key from the school password), so the dongle is always a fresh backup. If the PC breaks, restore from the dongle onto a new PC. |
 | Installation | IEM installs it; a written guide is given too |
 | App language | English only |
 | Pilot school | Still open |
-| Desktop tech | Electron + the existing React/TypeScript screens + PGlite (Postgres) on the PC's drive |
+| Desktop tech | Electron + the existing React/TypeScript screens + a real Postgres database and PostgREST (the same parts Supabase uses) on the PC. See `desktop/README.md`. |
 
 Still needed before stage 1: a test PC (Windows 10+), a Mac if possible, and one SanDisk Ultra Flair USB 3.0 stick (64 GB or 128 GB).
