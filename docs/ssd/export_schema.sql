@@ -9,49 +9,66 @@
 --   1. Supabase -> SQL Editor -> New query, paste this whole file, press Run.
 --   2. Press "Export" -> "Download CSV" and send the file.
 -- =============================================================================
+-- It uses a temporary helper that disappears when the query ends. If one part
+-- cannot be read, it shows as a row with kind ERROR and the rest still comes out.
+-- =============================================================================
 
-with
--- Tables in "public" that belong to the app (not to an extension).
-tbl as (
+create or replace function pg_temp.iem_export()
+returns table (ord int, kind text, name text, ddl text)
+language plpgsql as $iem$
+#variable_conflict use_column
+begin
+  create or replace temp view iem_tbl as
   select c.oid, c.relname
   from pg_class c
   join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind in ('r', 'p')
-    and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
-),
--- Functions in "public" that belong to the app.
-fn as (
+    and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e');
+  create or replace temp view iem_fn as
   select p.oid, p.proname, p.prokind
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
-    and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
-),
-parts as (
+    and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e');
+
   -- 10: extensions the app uses
-  select 10 as ord, 'extension' as kind, e.extname::text as name,
-         format('create extension if not exists %I;', e.extname) as ddl
-  from pg_extension e where e.extname not in ('plpgsql')
+  begin
+    return query
+  select 10, 'extension', e.extname::text,
+         format('create extension if not exists %I;', e.extname)
+  from pg_extension e where e.extname not in ('plpgsql');
+  exception when others then
+    return query select 10, 'ERROR'::text, '10: extensions the app uses'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
 
   -- 20: enum types
-  union all
+  begin
+    return query
   select 20, 'type', t.typname::text,
          format('create type public.%I as enum (%s);', t.typname,
                 (select string_agg(quote_literal(en.enumlabel), ', ' order by en.enumsortorder)
                  from pg_enum en where en.enumtypid = t.oid))
   from pg_type t join pg_namespace n on n.oid = t.typnamespace
-  where n.nspname = 'public' and t.typtype = 'e'
+  where n.nspname = 'public' and t.typtype = 'e';
+  exception when others then
+    return query select 20, 'ERROR'::text, '20: enum types'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
 
   -- 30: sequences (not identity ones)
-  union all
+  begin
+    return query
   select 30, 'sequence', c.relname::text,
          format('create sequence if not exists public.%I;', c.relname)
   from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind = 'S'
-    and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'i')
+    and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'i');
+  exception when others then
+    return query select 30, 'ERROR'::text, '30: sequences (not identity ones)'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
 
   -- 40: tables, columns only (defaults come later, after the functions)
-  union all
+  begin
+    return query
   select 40, 'table', t.relname::text,
          format('create table public.%I (%s);', t.relname,
            coalesce((select string_agg(
@@ -62,80 +79,120 @@ parts as (
               ', ' order by a.attnum)
             from pg_attribute a
             where a.attrelid = t.oid and a.attnum > 0 and not a.attisdropped and a.attgenerated = ''), ''))
-  from tbl t
+  from iem_tbl t;
+  exception when others then
+    return query select 40, 'ERROR'::text, '40: tables, columns only (defaults come later, after the functions)'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
 
   -- 50: functions (bodies are checked later, so order does not matter)
-  union all
+  begin
+    return query
   select 50, 'function', f.proname::text, pg_get_functiondef(f.oid) || ';'
-  from fn f where f.prokind in ('f', 'p')
+  from iem_fn f where f.prokind in ('f', 'p');
+  exception when others then
+    return query select 50, 'ERROR'::text, '50: functions (bodies are checked later, so order does not matter)'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
 
   -- 55: generated columns
-  union all
+  begin
+    return query
   select 55, 'generated', t.relname || '.' || a.attname,
          format('alter table public.%I add column %I %s generated always as (%s) stored;',
                 t.relname, a.attname, format_type(a.atttypid, a.atttypmod), pg_get_expr(ad.adbin, ad.adrelid))
-  from tbl t
+  from iem_tbl t
   join pg_attribute a on a.attrelid = t.oid and a.attnum > 0 and not a.attisdropped and a.attgenerated = 's'
-  join pg_attrdef ad on ad.adrelid = t.oid and ad.adnum = a.attnum
+  join pg_attrdef ad on ad.adrelid = t.oid and ad.adnum = a.attnum;
+  exception when others then
+    return query select 55, 'ERROR'::text, '55: generated columns'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
 
   -- 60: column defaults
-  union all
+  begin
+    return query
   select 60, 'default', t.relname || '.' || a.attname,
          format('alter table public.%I alter column %I set default %s;',
                 t.relname, a.attname, pg_get_expr(ad.adbin, ad.adrelid))
-  from tbl t
+  from iem_tbl t
   join pg_attribute a on a.attrelid = t.oid and a.attnum > 0 and not a.attisdropped and a.attgenerated = ''
-  join pg_attrdef ad on ad.adrelid = t.oid and ad.adnum = a.attnum
+  join pg_attrdef ad on ad.adrelid = t.oid and ad.adnum = a.attnum;
+  exception when others then
+    return query select 60, 'ERROR'::text, '60: column defaults'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
 
   -- 70: primary keys, unique and check rules; 80: links between tables
-  union all
+  begin
+    return query
   select case when con.contype = 'f' then 80 else 70 end, 'constraint', t.relname || '.' || con.conname,
          format('alter table public.%I add constraint %I %s;', t.relname, con.conname, pg_get_constraintdef(con.oid))
-  from tbl t join pg_constraint con on con.conrelid = t.oid
-  where con.contype in ('p', 'u', 'c', 'f', 'x')
+  from iem_tbl t join pg_constraint con on con.conrelid = t.oid
+  where con.contype in ('p', 'u', 'c', 'f', 'x');
+  exception when others then
+    return query select 70, 'ERROR'::text, '70: primary keys, unique and check rules; 80: links between tables'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
 
   -- 90: other indexes
-  union all
+  begin
+    return query
   select 90, 'index', i.relname::text, pg_get_indexdef(ix.indexrelid) || ';'
-  from tbl t
+  from iem_tbl t
   join pg_index ix on ix.indrelid = t.oid
   join pg_class i on i.oid = ix.indexrelid
-  where not exists (select 1 from pg_constraint con where con.conindid = ix.indexrelid)
+  where not exists (select 1 from pg_constraint con where con.conindid = ix.indexrelid);
+  exception when others then
+    return query select 90, 'ERROR'::text, '90: other indexes'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
 
   -- 100: views
-  union all
+  begin
+    return query
   select 100, 'view', c.relname::text,
          format('create or replace view public.%I as %s', c.relname, pg_get_viewdef(c.oid))
   from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind = 'v'
-    and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
+    and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e');
+  exception when others then
+    return query select 100, 'ERROR'::text, '100: views'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
 
   -- 110: triggers on app tables
-  union all
+  begin
+    return query
   select 110, 'trigger', t.relname || '.' || tg.tgname, pg_get_triggerdef(tg.oid) || ';'
-  from tbl t join pg_trigger tg on tg.tgrelid = t.oid
-  where not tg.tgisinternal
+  from iem_tbl t join pg_trigger tg on tg.tgrelid = t.oid
+  where not tg.tgisinternal;
+  exception when others then
+    return query select 110, 'ERROR'::text, '110: triggers on app tables'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
 
   -- 115: app triggers on the login table (auth.users)
-  union all
+  begin
+    return query
   select 115, 'auth_trigger', tg.tgname::text, pg_get_triggerdef(tg.oid) || ';'
   from pg_trigger tg
   join pg_class c on c.oid = tg.tgrelid
   join pg_namespace n on n.oid = c.relnamespace
   join pg_proc p on p.oid = tg.tgfoid
   join pg_namespace pn on pn.oid = p.pronamespace
-  where n.nspname = 'auth' and c.relname = 'users' and pn.nspname = 'public' and not tg.tgisinternal
+  where n.nspname = 'auth' and c.relname = 'users' and pn.nspname = 'public' and not tg.tgisinternal;
+  exception when others then
+    return query select 115, 'ERROR'::text, '115: app triggers on the login table (auth.users)'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
 
   -- 120: row security switched on
-  union all
+  begin
+    return query
   select 120, 'rls', t.relname::text,
          format('alter table public.%I enable row level security;', t.relname)
          || case when c.relforcerowsecurity then format(' alter table public.%I force row level security;', t.relname) else '' end
-  from tbl t join pg_class c on c.oid = t.oid
-  where c.relrowsecurity
+  from iem_tbl t join pg_class c on c.oid = t.oid
+  where c.relrowsecurity;
+  exception when others then
+    return query select 120, 'ERROR'::text, '120: row security switched on'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
 
   -- 130: security policies
-  union all
+  begin
+    return query
   select 130, 'policy', p.tablename || '.' || p.policyname,
          format('create policy %I on public.%I as %s for %s to %s%s%s;',
                 p.policyname, p.tablename, p.permissive, p.cmd,
@@ -143,21 +200,29 @@ parts as (
                  from unnest(p.roles) r),
                 coalesce(' using (' || p.qual || ')', ''),
                 coalesce(' with check (' || p.with_check || ')', ''))
-  from pg_policies p where p.schemaname = 'public'
+  from pg_policies p where p.schemaname = 'public';
+  exception when others then
+    return query select 130, 'ERROR'::text, '130: security policies'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
 
   -- 140: who may read or change each table
-  union all
+  begin
+    return query
   select 140, 'grant', t.relname || ':' || r.rolname,
          format('revoke all on public.%I from %I;', t.relname, r.rolname)
          || coalesce((select case when count(*) > 0
                                   then format(' grant %s on public.%I to %I;', string_agg(pr, ', '), t.relname, r.rolname) end
                       from unnest(array['select', 'insert', 'update', 'delete']) pr
                       where has_table_privilege(r.oid, t.oid, pr)), '')
-  from tbl t cross join pg_roles r
-  where r.rolname in ('anon', 'authenticated')
+  from iem_tbl t cross join pg_roles r
+  where r.rolname in ('anon', 'authenticated');
+  exception when others then
+    return query select 140, 'ERROR'::text, '140: who may read or change each table'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
 
   -- 150: who may run each function
-  union all
+  begin
+    return query
   select 150, 'function_grant', f.proname || ':' || r.rolname,
          format('revoke execute on function public.%I(%s) from public, %I;', f.proname,
                 pg_get_function_identity_arguments(f.oid), r.rolname)
@@ -165,15 +230,25 @@ parts as (
                  then format(' grant execute on function public.%I(%s) to %I;', f.proname,
                              pg_get_function_identity_arguments(f.oid), r.rolname)
                  else '' end
-  from fn f cross join pg_roles r
-  where f.prokind in ('f', 'p') and r.rolname in ('anon', 'authenticated')
+  from iem_fn f cross join pg_roles r
+  where f.prokind in ('f', 'p') and r.rolname in ('anon', 'authenticated');
+  exception when others then
+    return query select 150, 'ERROR'::text, '150: who may run each function'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
 
   -- 160: file storage folders (buckets): names only
-  union all
+  begin
+    return query
   select 160, 'bucket', b.id::text,
          format('-- bucket %s public=%s', b.id, b.public::text)
-  from storage.buckets b
-)
+  from storage.buckets b;
+  exception when others then
+    return query select 160, 'ERROR'::text, '160: file storage folders (buckets): names only'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
+
+end;
+$iem$;
+
 select ord, kind, name, ddl
-from parts
+from pg_temp.iem_export()
 order by ord, name;

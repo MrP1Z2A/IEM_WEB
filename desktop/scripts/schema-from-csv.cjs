@@ -53,6 +53,7 @@ function toSql(records) {
     const kind = r.kind;
     let ddl = (r.ddl || '').trim();
     if (!ddl) continue;
+    if (kind === 'ERROR') throw new Error(`The export could not read part "${r.name}": ${ddl}`);
     if (kind === 'extension') {
       if (!ALLOWED_EXTENSIONS.has(r.name)) { skipped.push(`extension ${r.name}`); continue; }
       ddl = `create extension if not exists "${r.name}" with schema extensions;`;
