@@ -220,6 +220,24 @@ begin
     return query select 140, 'ERROR'::text, '140: who may read or change each table'::text, (sqlstate || ': ' || sqlerrm)::text;
   end;
 
+  -- 145: column-only rights (e.g. every school column except the password)
+  begin
+    return query
+  select 145, 'column_grant', t.relname || ':' || r.rolname || ':' || pr,
+         format('grant %s (%s) on public.%I to %I;', pr,
+                string_agg(quote_ident(a.attname), ', ' order by a.attnum), t.relname, r.rolname)
+  from iem_tbl t
+  cross join pg_roles r
+  cross join unnest(array['select', 'insert', 'update']) pr
+  join pg_attribute a on a.attrelid = t.oid and a.attnum > 0 and not a.attisdropped
+  where r.rolname in ('anon', 'authenticated')
+    and not has_table_privilege(r.oid, t.oid, pr)
+    and has_column_privilege(r.oid, t.oid, a.attnum, pr)
+  group by t.relname, r.rolname, pr;
+  exception when others then
+    return query select 145, 'ERROR'::text, '145: column-only rights'::text, (sqlstate || ': ' || sqlerrm)::text;
+  end;
+
   -- 150: who may run each function
   begin
     return query
