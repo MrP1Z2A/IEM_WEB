@@ -15,9 +15,13 @@
     if (text) e.textContent = text;
     return e;
   }
+  function json(r) {
+    if (!r.ok) throw new Error('IEM answered ' + r.status);
+    return r.json();
+  }
   function post(url, body) {
     return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
-      .then(function (r) { return r.json(); });
+      .then(json);
   }
   var BTN = 'border:0;border-radius:8px;padding:6px 12px;font:600 13px system-ui,sans-serif;cursor:pointer;background:#fff;color:#0f172a;';
 
@@ -82,7 +86,8 @@
   }
 
   function refresh() {
-    fetch('/__iem/licence').then(function (r) { return r.json(); }).then(render).catch(function () {});
+    // On an error, keep showing what was there (never a wrong "read-only" bar).
+    fetch('/__iem/licence').then(json).then(render).catch(function () {});
   }
   refresh();
   setInterval(refresh, 5 * 60 * 1000);
