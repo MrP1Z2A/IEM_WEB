@@ -9,6 +9,7 @@ import {
   type Flag, type OpsOverview, type OpsSchool, type PlatformLimits, type SchoolArchive, type TeamMember,
 } from './opsApi';
 import SchoolArchivePanel from './SchoolArchivePanel';
+import SsdLicencePanel from './SsdLicencePanel';
 import LoginsTab from './LoginsTab';
 import { btn, btnGhost, btnPrimary, ConsoleLoading, ConsoleLogin, inputCls, useConsoleSession, type ConsoleKind } from './consoleShared';
 
@@ -290,6 +291,11 @@ const SchoolDetail: React.FC<{ s: OpsSchool; archives: ArchiveMap; onChanged: ()
         </div>
       ))}
       <a href="/finance" className="mt-2 text-sm font-semibold text-emerald-700 hover:underline">Change package or bill in the Finance console →</a>
+      {s.edition === 'ssd' && (
+        <div className="sm:col-span-2 lg:col-span-3 mt-2">
+          <SsdLicencePanel s={s} onChanged={onChanged} />
+        </div>
+      )}
       <div className="sm:col-span-2 lg:col-span-3 mt-2">
         {archives
           ? <SchoolArchivePanel s={s} archive={archives.get(s.id)} onChanged={onChanged} />

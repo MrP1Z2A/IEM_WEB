@@ -9,6 +9,7 @@ import {
   buildParentMessagingId, 
   findParentMessagingUserByEmail 
 } from './shared/messaging/parentMessaging';
+import { isDesktop } from './shared/desktop';
 import { startPortalSession, startParentSession as lookupParentWithSession } from './shared/auth/portalSession';
 import { assertLoginAllowed, fetchSchoolPlan, roleAllowed, ROLE_BLOCKED_MESSAGE, type PortalRole } from './shared/packages/packages';
 import logoIem from './sms/src/LOGO_IEM.png';
@@ -18,6 +19,7 @@ const APP_MODE_KEY = 'iem_app_mode';
 
 export default function Portal() {
   const [appMode, setAppMode] = useState<'portal' | 'sms' | 'lms' | 'parent' | 'student_service'>(() => {
+    if (isDesktop) return 'sms'; // the offline edition is the admin app only
     if (typeof window !== 'undefined') {
       const saved = window.localStorage.getItem(APP_MODE_KEY);
       if (saved === 'sms' || saved === 'lms' || saved === 'parent' || saved === 'student_service') return saved as any;
@@ -298,6 +300,7 @@ export default function Portal() {
     }
   };
 
+  if (isDesktop) return <SMSApp schoolId={schoolId} schoolName={schoolName} onSchoolIdChange={updateSchoolId} />;
   if (appMode === 'sms') return <SMSApp onSwitch={handleSwitch} schoolId={schoolId} schoolName={schoolName} onSchoolIdChange={updateSchoolId} />;
   if (appMode === 'lms') return <LMSApp onSwitch={handleSwitch} schoolId={schoolId} schoolName={schoolName} onSchoolIdChange={updateSchoolId} />;
   if (appMode === 'parent') return <ParentApp onSwitch={handleSwitch} schoolId={schoolId} schoolName={schoolName} />;

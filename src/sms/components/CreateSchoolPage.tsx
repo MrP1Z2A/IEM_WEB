@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { supabase } from '../supabaseClient';
 import { hashPassword } from '../services/cryptoUtils';
+import { desktopInfo } from '../../shared/desktop';
 
 interface CreateSchoolPageProps {
   onCreated: (schoolId: string) => void;
@@ -17,8 +18,9 @@ const slugify = (text: string) =>
 type AccessMode = 'lookup' | 'set-password' | 'enter-password';
 
 const CreateSchoolPage: React.FC<CreateSchoolPageProps> = ({ onCreated, onBackToHubs }) => {
-  const [name, setName] = useState('');
-  const [slug, setSlug] = useState('');
+  // The desktop app knows its one school, so its name is filled in.
+  const [name, setName] = useState(desktopInfo?.school?.name ?? '');
+  const [slug, setSlug] = useState(desktopInfo?.school?.slug ?? '');
   const [password, setPassword] = useState('');
   const [accessMode, setAccessMode] = useState<AccessMode>('lookup');
   const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);

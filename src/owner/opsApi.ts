@@ -111,6 +111,43 @@ const call = async <T>(fn: string, args?: Record<string, unknown>): Promise<T> =
   return data as T;
 };
 
+export interface SsdDevice {
+  id: string;
+  computer: string | null;
+  platform: string | null;
+  app_version: string | null;
+  dongle_id: string | null;
+  linked_at: string;
+  last_seen_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface SsdStatus {
+  edition: 'cloud' | 'ssd';
+  paid_until: string | null;
+  status: string;
+  state: SchoolState;
+  code: string | null;
+  devices: SsdDevice[];
+}
+
+const ssdCall = async <T>(fn: string, args: Record<string, unknown>): Promise<T> => {
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) {
+    if ((error as { code?: string }).code === 'PGRST202') {
+      throw new Error('The SSD licence is not set up yet. Run docs/ssd/stage2_licence.sql in Supabase.');
+    }
+    throw new Error(error.message || 'Something went wrong.');
+  }
+  return data as T;
+};
+
+export const ssdApi = {
+  status: (school: string) => ssdCall<SsdStatus>('owner_ssd_status', { p_school: school }),
+  addMonths: (school: string, months: number) => ssdCall<SsdStatus>('owner_ssd_add_months', { p_school: school, p_months: months }),
+  unlink: (device: string) => ssdCall<SsdStatus>('owner_ssd_unlink', { p_device: device }),
+};
+
 export const opsApi = {
   overview: () => call<OpsOverview>('owner_ops_overview'),
   savePlatform: (p: PlatformLimits) =>

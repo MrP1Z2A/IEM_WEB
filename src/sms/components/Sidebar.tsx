@@ -232,7 +232,7 @@ const Sidebar: React.FC<SidebarProps> = ({
         <SidebarMenuItem id="security" icon="fa-user-shield" label="Security / Permissions" activePage={currentPage} />
 
 
-        <div className="mt-auto px-8 mb-8 space-y-4">
+        {onSwitch && <div className="mt-auto px-8 mb-8 space-y-4">
           <button
             onClick={onSwitch}
             className={`w-full flex items-center justify-center ${isCollapsed ? 'px-0' : 'gap-3 px-5'} py-3 rounded-2xl bg-brand-500/10 border border-brand-500/20 text-brand-500 hover:bg-brand-500 hover:text-white transition-all duration-300 group`}
@@ -240,7 +240,7 @@ const Sidebar: React.FC<SidebarProps> = ({
             <i className="fas fa-rotate text-xs group-hover:rotate-180 transition-transform duration-500"></i>
             {!isCollapsed && <span className="font-black text-[10px] uppercase tracking-[0.2em]">Switch Environment</span>}
           </button>
-        </div>
+        </div>}
       </nav>
       </SidebarContext.Provider>
     </aside>
