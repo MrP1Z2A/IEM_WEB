@@ -83,6 +83,10 @@ function httpGetStatus(port, p) {
  * @param {string} opts.dbDir       Folder with base.sql and schema.sql.
  * @param {{name:string, slug:string}} [opts.school] The school, created on the first start.
  * @param {(msg:string)=>void} [opts.log]
+ * @param {(method:string, area:'rest'|'storage', subpath:string)=>string|null} [opts.guard]
+ *        Returns a message to refuse a request (licence read-only mode), or null.
+ * @param {(req, res, pathname:string, url:URL)=>Promise<boolean>} [opts.routes]
+ *        Extra /__iem/... addresses (licence notice bar). Returns true if it answered.
  */
 async function startStack(opts) {
   const log = opts.log || ((m) => console.log(`[iem] ${m}`));
@@ -186,7 +190,7 @@ async function startStack(opts) {
     const html = fs.readFileSync(path.join(opts.webDir, 'index.html'), 'utf8');
     const info = { edition: 'ssd', version: opts.version || '', school: schoolInfo || undefined };
     const flag = `<script>window.__IEM_DESKTOP__=${JSON.stringify(info).replace(/</g, '\\u003c')};</script>`;
-    return html.replace('<head>', `<head>${flag}`);
+    return html.replace('<head>', `<head>${flag}`).replace('</body>', '<script src="/__iem/banner.js" defer></script></body>');
   };
 
   function proxyRest(req, res, target) {
@@ -221,11 +225,22 @@ async function startStack(opts) {
       const url = new URL(req.url, `http://127.0.0.1:${config.port}`);
       const p = url.pathname;
       if (req.method === 'OPTIONS') { cors(res); res.writeHead(204); res.end(); return; }
-      if (p.startsWith('/supabase/rest/v1')) return proxyRest(req, res, p.slice('/supabase/rest/v1'.length) + url.search || '/');
+      if (p.startsWith('/supabase/rest/v1')) {
+        const sub = p.slice('/supabase/rest/v1'.length) || '/';
+        const refused = opts.guard && opts.guard(req.method, 'rest', sub);
+        if (refused) { req.resume(); return send(res, 403, { code: 'IEM01', message: refused, details: null, hint: null }); }
+        return proxyRest(req, res, sub + url.search);
+      }
       if (p.startsWith('/supabase/auth/v1')) return await auth.handle(req, res, p.slice('/supabase/auth/v1'.length) || '/', url.searchParams);
-      if (p.startsWith('/supabase/storage/v1')) return await storage.handle(req, res, p.slice('/supabase/storage/v1'.length) || '/', url.searchParams);
+      if (p.startsWith('/supabase/storage/v1')) {
+        const sub = p.slice('/supabase/storage/v1'.length) || '/';
+        const refused = opts.guard && opts.guard(req.method, 'storage', sub);
+        if (refused) { req.resume(); return send(res, 403, { statusCode: '403', error: 'Forbidden', message: refused }); }
+        return await storage.handle(req, res, sub, url.searchParams);
+      }
       if (p.startsWith('/supabase/')) return send(res, 404, { message: 'Not available in the offline edition' });
       if (p === '/__iem/health') return send(res, 200, { ok: true });
+      if (p.startsWith('/__iem/') && opts.routes && await opts.routes(req, res, p, url)) return;
       if (p.startsWith('/__iem/')) {
         const svg = await standIn(p, url.searchParams);
         if (svg !== null) return send(res, 200, svg, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=86400' });

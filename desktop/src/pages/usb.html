@@ -1,0 +1,28 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>IEM School Management: IEM USB</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self'">
+<link rel="stylesheet" href="style.css"></head>
+<body>
+<div class="card">
+  <div class="brand"><img src="logo.png" alt=""><b>IEM School Management</b></div>
+
+  <section id="none">
+    <h1>Plug in the IEM USB</h1>
+    <p>IEM works only while the school's IEM USB stick is plugged in. This window closes by itself when the stick is found.</p>
+    <div class="usbwait"><div class="spinner"></div><span>Looking for the IEM USB...</span></div>
+    <button class="link" id="newStick">The school has a new USB stick</button>
+  </section>
+
+  <section id="register" class="hidden">
+    <h1 id="regTitle">Register this IEM USB</h1>
+    <p id="regText">The plugged-in USB is not registered for this school. If it is the school's IEM USB, register it once. This needs the internet and the school password.</p>
+    <label for="pw">School password</label>
+    <input id="pw" type="password" autocomplete="off">
+    <button id="doRegister">Register</button>
+  </section>
+
+  <button class="link" id="quit">Quit IEM</button>
+  <div class="error" id="err"></div>
+</div>
+<script src="usb.js"></script>
+</body></html>

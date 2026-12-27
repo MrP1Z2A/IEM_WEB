@@ -41,3 +41,18 @@ $('doRestore').addEventListener('click', async () => {
 });
 
 if (restoreOnly) showRestore();
+
+async function usbPoll() {
+  try {
+    const st = await window.iem.usbStatus();
+    $('usbLine').classList.toggle('ok', st.found);
+    $('usbText').textContent = st.found ? 'IEM USB found.' : 'Plug in the IEM USB stick.';
+    $('usbNew').classList.toggle('hidden', st.found);
+  } catch { /* window closing */ }
+  setTimeout(usbPoll, 2000);
+}
+$('usbNew').addEventListener('click', async () => {
+  const r = await window.iem.usbPrepare();
+  if (r && r.error) $('err1').textContent = r.error;
+});
+usbPoll();

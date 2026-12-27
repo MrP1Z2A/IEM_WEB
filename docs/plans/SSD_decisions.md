@@ -9,6 +9,7 @@ From the owner's answers in `IEM_SSD_Plan.docx` and the follow-up questions.
 | Student limit | None |
 | Computers | Windows 10 and newer, and Mac |
 | Renewal | Owner clicks "+ months" in the Owner console; the app picks it up the next time the PC is online. A short code from the console is the backup for PCs that never go online. |
+| How renewal works (stage 2) | Owner console → Schools → the school → *Offline (SSD) licence* → "+ months". The code there (e.g. `18DK-5K74-S8H0`) works for that school only and holds the new "Paid until" date. Needs `docs/ssd/stage2_licence.sql` run once in Supabase. After paid until + 7 grace days the app is read-only. |
 | Months per payment | Several months at once allowed |
 | Grace days | 7 |
 | Backup | The dongle itself, plus Google Drive backup to the school's own Google account (encrypted, free, included) |

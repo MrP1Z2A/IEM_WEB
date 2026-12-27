@@ -8,4 +8,11 @@ contextBridge.exposeInMainWorld('iem', {
   listBackups: () => ipcRenderer.invoke('backups:list'),
   chooseBackup: () => ipcRenderer.invoke('backups:choose'),
   onBusyMessage: (fn) => ipcRenderer.on('busy-message', (_e, msg) => fn(msg)),
+  usbStatus: () => ipcRenderer.invoke('usb:status'),
+  usbPrepare: () => ipcRenderer.invoke('usb:prepare'),
+  usbRegister: (password) => ipcRenderer.invoke('usb:register', password),
+  licenceStatus: () => ipcRenderer.invoke('licence:status'),
+  licenceCode: (code) => ipcRenderer.invoke('licence:code', code),
+  licenceCheck: () => ipcRenderer.invoke('licence:check'),
+  quit: () => ipcRenderer.invoke('app:quit'),
 });

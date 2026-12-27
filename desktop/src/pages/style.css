@@ -17,3 +17,12 @@ button:disabled { opacity: .6; cursor: default; }
 .busy { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; gap: 16px; text-align: center; padding: 20px; }
 .spinner { width: 34px; height: 34px; border: 4px solid #cfe7e4; border-top-color: #4ea59d; border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.usbwait { display: flex; align-items: center; gap: 12px; color: #5b6673; font-size: 14px; margin: 18px 0 4px; }
+.usbwait .spinner { width: 24px; height: 24px; border-width: 3px; }
+.usbline { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding: 10px 12px; border-radius: 12px; background: #f8fafc; border: 1px solid #d5dde3; font-size: 13px; }
+.usbline.ok { background: #ecfdf3; border-color: #abefc6; color: #067647; }
+.usbline button { width: auto; margin: 0; padding: 6px 10px; font-size: 12px; }
+.rows { margin: 10px 0 0; font-size: 14px; }
+.rows div { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid #eef2f6; }
+.rows span { color: #5b6673; }
+.ok-text { color: #067647; } .warn-text { color: #b54708; } .bad-text { color: #b42318; }

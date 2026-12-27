@@ -22,6 +22,19 @@ IEM window (Electron)
 * Each time IEM closes, it saves an **encrypted backup** on the IEM USB
   (`IEM/backups/*.iembak`, newest 5 kept). The key comes from the school password.
 * Restoring (first start, or *IEM → Restore from a backup*) needs the school password.
+* **The IEM USB is the key.** IEM opens only while the school's registered IEM USB is
+  plugged in (`IEM/dongle.json` plus, where the computer tells us, the stick's hardware
+  serial). Taking it out locks the window until it is back. A new stick is registered
+  once with the school password (needs internet); the old one then stops working.
+* **Licence** (`src/licence.cjs`, needs `docs/ssd/stage2_licence.sql` in Supabase):
+  the owner adds months in the Owner console (school → *Offline (SSD) licence*). The PC
+  picks up the new "Paid until" whenever it has internet (at start and every 6 hours),
+  or the school types the 12-letter code shown in the console. Both are signed with the
+  school's own key, so they cannot be made up or edited. An amber bar shows in the last
+  7 days and during the 7 grace days; after that IEM is **read-only** (everything can be
+  looked at and printed, nothing can be changed) until it is renewed. Setting the PC
+  clock back does not help (IEM remembers the latest time it has seen).
+  *IEM → Licence...* shows the dates and has "Check online" and the code box.
 * Design files, icons and fonts are bundled; ui-avatars, QR codes and sample photos are
   made locally, so nothing needs the internet.
 
@@ -53,8 +66,11 @@ and Mac disk images (`.dmg`, Apple Silicon and Intel). Download them from the ru
 *Artifacts*. They are not code-signed yet, so Windows shows "Windows protected your PC"
 (More info → Run anyway) and Mac needs right-click → Open the first time.
 
-## Not in stage 1
+Honest limit: the program files on the PC are not encrypted, so a skilled programmer with
+the PC could get around the USB and licence checks. That is true of all offline programs;
+the checks stop normal copying and casual changes.
 
-* Licence (months added from the Owner console, dongle check, code as backup): stage 2.
+## Not done yet
+
 * Google Drive backup: needs a Google Cloud sign-in setup from the owner.
 * Moving an SSD school to the cloud: stage 3.
